@@ -104,14 +104,15 @@ if (city && street && building) {
       String(a.key).localeCompare(String(b.key))
     );
 }
-  // Jednostkowa cena lokalu = cena przypisana lokalowi / powierzchnia lokalu.
-  // TRAN_CENA_BRUTTO jest widoczna jedynie w szczegółach, bez doliczania garażu.
+  // Priorytet: cena lokalu -> cena calego aktu (z jawnym ostrzezeniem).
+  // Cena aktu moze zawierac garaz lub inne skladniki; nie jest cena czystego lokalu.
   function applyPackagePrices(items) {
     for (const r of items) {
-      r.effectivePrice = r.price;
-      r.priceBasis = 'lokal';
-      r.unit = r.area !== null && r.area > 0 && r.price !== null
-        ? r.price / r.area : null;
+      r.effectivePrice = r.price ?? r.transactionPrice ?? null;
+      r.priceBasis = r.price !== null ? 'lokal' :
+        (r.transactionPrice !== null ? 'akt' : 'brak');
+      r.unit = r.area !== null && r.area > 0 && r.effectivePrice !== null
+        ? r.effectivePrice / r.area : null;
     }
   }
   function renderStats(records) {
@@ -122,7 +123,7 @@ if (city && street && building) {
     const parking = selected === 'postojowe';
     const valid = records.filter(r =>
       ['2025', '2026'].includes(r.date.slice(0, 4)) &&
-      (parking ? r.price !== null : r.unit !== null)
+      (parking ? r.effectivePrice !== null : r.unit !== null)
     );
     const label = parking ? 'Ceny całkowite' : 'Ceny jednostkowe';
     stats.append(
@@ -134,7 +135,7 @@ if (city && street && building) {
       stats.hidden = false;
       return;
     }
-    const values = valid.map(r => parking ? r.price : r.unit).sort((a,b) => a-b);
+    const values = valid.map(r => parking ? r.effectivePrice : r.unit).sort((a,b) => a-b);
     const n = values.length;
     const mean = values.reduce((a,b)=>a+b,0) / n;
     const median = n%2 ? values[(n-1)/2] : (values[n/2-1]+values[n/2])/2;
@@ -156,12 +157,13 @@ if (city && street && building) {
     if(skippedGeometry)results.append(elt('p','rcn-detail-note',`Pominięto ${skippedGeometry} rekordów bez współrzędnych, których nie można zweryfikować względem bufora.`));
     if(truncated)results.append(elt('p','rcn-detail-note',`Osiągnięto limit ${MAX_RECORDS} rekordów. Wyniki i statystyki mogą być niepełne.`));
     if(!chosen.length){results.append(elt('p','rcn-detail-note','Brak rekordów dla wybranego filtra.'));return;}
+    if(chosen.some(r=>r.priceBasis==='akt'))results.append(elt('p','rcn-detail-note','* Cena całego aktu jest zastępcza i może obejmować inne składniki (np. garaż).')); 
     for(const [i,r] of chosen.entries()){
       const card=elt('details','rcn-list-item');const summary=elt('summary');
       summary.append(elt('div','rcn-list-title',titleFor(r,i)));
       summary.append(elt('div','rcn-list-address',findAddress(r.props.LOK_ADRES, r)));
       const grid=elt('div','rcn-list-grid');
-      const vals=[['Powierzchnia',r.area===null?'Brak danych':fmt(r.area,2)+' m²'],['Cena',fmtPrice(r.effectivePrice)],['Cena za m²',r.unit===null?'Brak danych':fmt(Math.round(r.unit))+' zł/m²'],['Data transakcji',r.date||'Brak danych']];
+      const vals=[['Powierzchnia',r.area===null?'Brak danych':fmt(r.area,2)+' m²'],['Cena',fmtPrice(r.effectivePrice)],['Źródło ceny',r.priceBasis==='lokal'?'Cena lokalu':r.priceBasis==='akt'?'Cena całego aktu*':'Brak'],['Cena za m²',r.unit===null?'Brak danych':fmt(Math.round(r.unit))+' zł/m²'],['Data transakcji',r.date||'Brak danych']];
       for(const [k,v] of vals){const cell=elt('div','rcn-list-cell');cell.append(elt('small','',k),elt('strong','',v));grid.append(cell);}
       summary.append(grid);card.append(summary);
       const detail=elt('div','rcn-detail');
@@ -198,7 +200,7 @@ if (city && street && building) {
     }).filter(Boolean);
   }
   async function fetchPage(filter,offset){const q=new URLSearchParams({SERVICE:'WFS',VERSION:'2.0.0',REQUEST:'GetFeature',TYPENAMES:'ms:lokale',COUNT:String(PAGE_SIZE),STARTINDEX:String(offset),FILTER:filter});const response=await fetch(ENDPOINT+'?'+q);if(!response.ok)throw Error('WFS HTTP '+response.status);return parseXml(new DOMParser().parseFromString(await response.text(),'application/xml'));}
-  function makeFilter(lat,lon){const [x,y]=proj4('EPSG:4326','EPSG:2180',[lon,lat]);if(!Number.isFinite(x)||!Number.isFinite(y))throw Error('Błąd transformacji do EPSG:2180');const r=Math.max(0.5,radius);return `<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:gml="http://www.opengis.net/gml/3.2"><fes:BBOX><fes:ValueReference>geom</fes:ValueReference><gml:Envelope srsName="EPSG:2180"><gml:lowerCorner>${y-r} ${x-r}</gml:lowerCorner><gml:upperCorner>${y+r} ${x+r}</gml:upperCorner></gml:Envelope></fes:BBOX></fes:Filter>`;}
+  function makeFilter(lat,lon,searchRadius=radius){const [x,y]=proj4('EPSG:4326','EPSG:2180',[lon,lat]);if(!Number.isFinite(x)||!Number.isFinite(y))throw Error('Błąd transformacji do EPSG:2180');const r=Math.max(0.5,searchRadius);return `<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:gml="http://www.opengis.net/gml/3.2"><fes:BBOX><fes:ValueReference>geom</fes:ValueReference><gml:Envelope srsName="EPSG:2180"><gml:lowerCorner>${y-r} ${x-r}</gml:lowerCorner><gml:upperCorner>${y+r} ${x+r}</gml:upperCorner></gml:Envelope></fes:BBOX></fes:Filter>`;}
   async function search(lat,lon){
     if(!Number.isFinite(lat)||!Number.isFinite(lon))return;
     const mine=++generation;
@@ -282,7 +284,210 @@ if (city && street && building) {
   });
   slider.addEventListener('input',()=>{radius=Number(slider.value);sliderValue.textContent=radius+' m';updateBuffer();});
   slider.addEventListener('change',()=>{if(lastLocation)search(lastLocation.lat,lastLocation.lon);});
+
+
+  /* AVM: niezalezna sekcja; nie zmienia dzialania dotychczasowej listy RCN. */
+  const avmSection = elt('section', 'drk-avm-panel');
+  avmSection.id = 'drkAvmPanel';
+  avmSection.style.cssText = 'margin:14px 0;padding:14px;border:1px solid #b8cbd5;border-radius:10px;background:#fff;';
+  const avmTitle = elt('h3', '', 'Automatyczne oszacowanie lokalu (AVM)');
+  avmTitle.style.margin = '0 0 8px';
+  const avmInfo = elt('p', 'rcn-detail-note', 'Wybierz adres albo kliknij mapę w module Rzeczoznawca. Podaj powierzchnię i uruchom analizę. Dane: ostatnie 24 miesiące, do 100 najbliższych transakcji.');
+  const avmAreaLabel = elt('label','','Powierzchnia użytkowa wycenianego lokalu [m²]');
+  avmAreaLabel.htmlFor = 'drkAvmArea';
+  const avmArea = elt('input');
+  avmArea.id = 'drkAvmArea'; avmArea.type = 'number'; avmArea.min = '1';
+  avmArea.max = '10000'; avmArea.step = '0.01'; avmArea.placeholder = 'np. 50';
+  avmArea.style.cssText='display:block;width:100%;box-sizing:border-box;margin:6px 0 10px;padding:8px;';
+  const avmBtn = elt('button','','Oblicz wartość AVM');
+  avmBtn.type = 'button'; avmBtn.id = 'drkAvmRun';
+  avmBtn.style.cssText='padding:9px 14px;cursor:pointer;';
+  const avmMessage = elt('p','rcn-detail-note','Nie wybrano lokalizacji.');
+  avmMessage.setAttribute('role','status');
+  const avmOutput = elt('div','drk-avm-output');
+  avmSection.append(avmTitle,avmInfo,avmAreaLabel,avmArea,avmBtn,avmMessage,avmOutput);
+  control.before(avmSection);
+  let avmGeneration = 0, avmLocation = null, avmLayer = null, avmBuffer = null;
+  const AVM_RADII = [30, 50, 100, 200, 300, 500, 750, 1000, 1500, 2500, 5000];
+  const AVM_MAX = 100;
+  const avmPaneName='drkAvmPane';
+  if(!mapInstance.getPane(avmPaneName)){
+    mapInstance.createPane(avmPaneName);
+    mapInstance.getPane(avmPaneName).style.zIndex='610';
+  }
+  function clearAvmLayers(){
+    if(avmLayer){mapInstance.removeLayer(avmLayer);avmLayer=null;}
+    if(avmBuffer){mapInstance.removeLayer(avmBuffer);avmBuffer=null;}
+  }
+  function clearAvmOutput(){
+    ++avmGeneration;
+    avmOutput.replaceChildren();clearAvmLayers();
+  }
+  function avmSetLocation(lat,lon){
+    if(!Number.isFinite(lat)||!Number.isFinite(lon))return;
+    avmLocation={lat,lon};clearAvmOutput();
+    avmMessage.textContent='Lokalizacja wybrana: '+lat.toFixed(5)+', '+lon.toFixed(5)+'. Podaj powierzchnię i kliknij Oblicz.';
+  }
+  function cutoff24Months(){
+    const now=new Date(), y=now.getFullYear(),m=now.getMonth(),d=now.getDate();
+    const first=new Date(y,m-24,1);
+    const lastDay=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
+    const cutoff=new Date(first.getFullYear(),first.getMonth(),Math.min(d,lastDay));
+    const formatDate=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;
+    return {start:formatDate(cutoff),end:formatDate(now)};
+  }
+  // Kompletnosc zapytania jest obowiazkowa. Nie liczymy wyceny z ucietej strony WFS.
+  async function fetchCompleteAvmRadius(lat,lon,r){
+    const filter=makeFilter(lat,lon,r), seen=new Set(), items=[];
+    let complete=false;
+    for(let offset=0;offset<MAX_RECORDS;offset+=PAGE_SIZE){
+      const page=await fetchPage(filter,offset);
+      for(const row of page){
+        if(!seen.has(row.key)){seen.add(row.key);items.push(row);}
+      }
+      if(page.length<PAGE_SIZE){complete=true;break;}
+    }
+    if(!complete)throw Error(`WFS osiągnął limit ${MAX_RECORDS} rekordów dla promienia ${r} m. Nie można zagwarantować doboru najbliższych transakcji. Zmniejsz obszar lub zastosuj pobieranie dzielone / serwerowe.`);
+    return items;
+  }
+  function avmLocationPoints(lat,lon){
+    const xy=proj4('EPSG:4326','EPSG:2180',[lon,lat]);
+    if(!xy.every(Number.isFinite))throw Error('Nie można ustalić współrzędnych EPSG:2180');
+    return xy;
+  }
+  function avmSimilarity(distance,area,subjectArea){
+    const locationScore=distance<=30?70:distance<=50?60:distance<=100?50:distance<=200?40:distance<=500?25:distance<=1000?10:0;
+    const diff=Math.abs(area-subjectArea)/subjectArea;
+    const areaScore=diff<=0.20+1e-10?30:diff<=0.30+1e-10?20:diff<=0.50+1e-10?10:0;
+    return {locationScore,areaScore,weight:locationScore+areaScore};
+  }
+  function avmConfidence(rows){
+    const n=rows.length;
+    const similar=rows.filter(r=>r.weight>=80).length;
+    const sumW=rows.reduce((s,r)=>s+r.weight,0);
+    const sumW2=rows.reduce((s,r)=>s+r.weight*r.weight,0);
+    const neff=sumW2?(sumW*sumW/sumW2):0;
+    const mean=rows.reduce((s,r)=>s+r.unit*r.weight,0)/sumW;
+    const variance=rows.reduce((s,r)=>s+r.weight*(r.unit-mean)**2,0)/sumW;
+    const cv=Math.sqrt(variance)/mean;
+    const fallback=rows.filter(r=>r.priceBasis==='akt').length;
+    // Jedynie robocze, jawne progi. Nie jest to statystyczny przedzial ufnosci.
+    const level=(similar>=20&&neff>=30&&cv<=0.20&&fallback/n<=0.1)?'Wysoka (robocza)':
+      (similar>=10&&neff>=15&&cv<=0.35&&fallback/n<=0.3)?'Umiarkowana (robocza)':'Niska (robocza)';
+    return {similar,neff,cv,fallback,level};
+  }
+  function showAvmResult(rows,subjectArea,windowDates,searchRadius,incomplete){
+    const sum=rows.reduce((a,r)=>a+r.weight,0);
+    if(!sum)throw Error('Wybrane transakcje mają zerowe podobieństwo.');
+    const price=rows.reduce((a,r)=>a+r.unit*r.weight,0)/sum;
+    const estimated=price*subjectArea;
+    const conf=avmConfidence(rows);
+    const maxDist=Math.max(...rows.map(r=>r.distance));
+    avmOutput.replaceChildren();
+    const title=elt('h4','','Wynik orientacyjny AVM');
+    title.style.margin='12px 0 8px';
+    avmOutput.append(title);
+    for(const [label,value] of [
+      ['Cena za 1 m²',fmt(Math.round(price))+' zł/m²'],
+      ['Wartość całkowita',fmt(Math.round(estimated))+' zł'],
+      ['Liczba porównań',String(rows.length)+' / 100'],
+      ['Transakcje z punktacją ≥ 80',String(conf.similar)],
+      ['Wskaźnik wiarygodności',conf.level],
+      ['Efektywna liczba transakcji',fmt(conf.neff,1)],
+      ['Rozproszenie cen (ważony CV)',fmt(conf.cv*100,1)+'%'],
+      ['Cena całego aktu użyta zastępczo',String(conf.fallback)+' transakcji'],
+      ['Najdalsza użyta transakcja',fmt(Math.ceil(maxDist))+' m'],
+      ['Okres według daty dokumentu',windowDates.start+' – '+windowDates.end]
+    ])addPair(avmOutput,label,value);
+    avmOutput.append(elt('p','rcn-detail-note','Wagi: maks. 70 pkt odległość + 30 pkt powierzchnia. Data jest tylko filtrem 24 miesięcy. Ceny nie są aktualizowane do dnia wyceny.'));
+    if(conf.fallback)avmOutput.append(elt('p','rcn-detail-note','Uwaga: cena całego aktu może zawierać miejsca postojowe, komórki lub inne składniki, co zawyża cenę jednostkową lokalu.'));
+    if(incomplete)avmOutput.append(elt('p','rcn-detail-note',`Znaleziono mniej niż 100 transakcji w maksymalnym promieniu ${searchRadius} m. Wynik obarczony dodatkową niepewnością.`));
+    const details=elt('details','');
+    details.append(elt('summary','','Transakcje przyjęte do oszacowania ('+rows.length+')'));
+    const table=elt('table');
+    table.style.cssText='width:100%;font-size:12px;border-collapse:collapse;';
+    const thead=elt('thead'), tr=elt('tr');
+    ['Lp.','Odległ.','Pow.','Cena zł/m²','Pkt','Źródło'].forEach(x=>{const cell=elt('th','',x);cell.style.textAlign='left';cell.style.padding='4px';tr.append(cell);});
+    thead.append(tr);table.append(thead);
+    const tbody=elt('tbody');
+    rows.forEach((r,i)=>{
+      const line=elt('tr');
+      [i+1,fmt(Math.round(r.distance))+' m',fmt(r.area,2)+' m²',fmt(Math.round(r.unit)),r.weight,r.priceBasis==='akt'?'Akt*':'Lokal'].forEach(x=>{
+        const cell=elt('td','',x);cell.style.padding='4px';cell.style.borderTop='1px solid #ddd';line.append(cell);
+      });tbody.append(line);
+    });
+    table.append(tbody);details.append(table);avmOutput.append(details);
+    clearAvmLayers();
+    avmLayer=L.layerGroup().addTo(mapInstance);
+    rows.forEach(r=>{
+      const ll=proj4('EPSG:2180','EPSG:4326',[r.point2180.x,r.point2180.y]);
+      if(!ll.every(Number.isFinite))return;
+      const color=r.weight>=80?'#228b22':r.weight>=60?'#e6a51a':'#d95d39';
+      const item=L.circleMarker([ll[1],ll[0]],{pane:avmPaneName,radius:5,color:'#fff',weight:1.2,fillColor:color,fillOpacity:0.9});
+      const popup=elt('div');
+      popup.append(elt('strong','',`Cena: ${fmt(Math.round(r.unit))} zł/m²`));
+      popup.append(elt('div','',`Odległość: ${fmt(Math.round(r.distance))} m; powierzchnia: ${fmt(r.area,2)} m²`));
+      popup.append(elt('div','',`Waga: ${r.weight}/100; data: ${r.date}; ${r.priceBasis==='akt'?'cena aktu*':'cena lokalu'}`));
+      item.bindPopup(popup);item.addTo(avmLayer);
+    });
+    if(maxDist>0){avmBuffer=L.circle([avmLocation.lat,avmLocation.lon],{
+      radius:maxDist,color:'#087e8b',weight:2,fillOpacity:0.06,interactive:false
+    }).addTo(mapInstance);}
+  }
+  async function runAvm(){
+    const subjectArea=numeric(avmArea.value);
+    if(!avmLocation){avmMessage.textContent='Wybierz najpierw lokalizację na mapie lub wyszukaj adres.';return;}
+    if(subjectArea===null){avmMessage.textContent='Podaj prawidłową powierzchnię lokalu.';return;}
+    const mine=++avmGeneration;
+    avmBtn.disabled=true;clearAvmLayers();avmOutput.replaceChildren();
+    const {lat,lon}=avmLocation;
+    try{
+      const [cx,cy]=avmLocationPoints(lat,lon);
+      const windowDates=cutoff24Months();
+      let chosen=[],usedRadius=0;
+      for(const r of AVM_RADII){
+        if(mine!==avmGeneration)return;
+        usedRadius=r;
+        avmMessage.textContent=`Pobieranie WFS: promień ${r} m…`;
+        const rows=await fetchCompleteAvmRadius(lat,lon,r);
+        if(mine!==avmGeneration)return;
+        applyPackagePrices(rows);
+        const eligible=rows.filter(row=>{
+          if(getKind(row)!=='mieszkalna'||!row.point2180||row.unit===null)return false;
+          if(!row.date||row.date<windowDates.start||row.date>windowDates.end)return false;
+          row.distance=Math.hypot(row.point2180.x-cx,row.point2180.y-cy);
+          return Number.isFinite(row.distance)&&row.distance<=r;
+        });
+        eligible.sort((a,b)=>a.distance-b.distance||String(a.key).localeCompare(String(b.key)));
+        chosen=eligible.slice(0,AVM_MAX);
+        if(chosen.length>=AVM_MAX)break;
+      }
+      if(mine!==avmGeneration)return;
+      const scored=chosen.map(row=>({...row,...avmSimilarity(row.distance,row.area,subjectArea)})).filter(row=>row.weight>0);
+      if(scored.length===0)throw Error('Brak transakcji z dodatnią wagą w dostępnym obszarze i okresie 24 miesięcy. Nie obliczono wartości.');
+      avmMessage.textContent=`Analiza zakończona: ${scored.length} transakcji (spośród ${chosen.length} najbliższych).`;
+      showAvmResult(scored,subjectArea,windowDates,usedRadius,chosen.length<AVM_MAX);
+    }catch(error){
+      if(mine!==avmGeneration)return;
+      avmMessage.textContent='Nie można obliczyć wyceny: '+error.message;
+      console.error('DRK AVM:',error);
+    }finally{
+      if(mine===avmGeneration)avmBtn.disabled=false;
+    }
+  }
+  avmBtn.addEventListener('click',runAvm);
+  document.addEventListener('drk:location-selected',e=>avmSetLocation(Number(e.detail?.lat),Number(e.detail?.lon)));
+  mapInstance.on('click',e=>{
+    if(document.getElementById('tabRcn')?.getAttribute('aria-selected')==='true')
+      avmSetLocation(e.latlng.lat,e.latlng.lng);
+  });
+  clear.addEventListener('click',()=>{avmLocation=null;clearAvmOutput();avmMessage.textContent='Nie wybrano lokalizacji.';});
+  document.getElementById('resetBtn')?.addEventListener('click',()=>{
+    avmLocation=null;clearAvmOutput();avmMessage.textContent='Nie wybrano lokalizacji.';
+  });
+
   setupFilters();clear.addEventListener('click',reset);document.getElementById('resetBtn')?.addEventListener('click',reset);
   document.addEventListener('drk:location-selected',event=>search(Number(event.detail?.lat),Number(event.detail?.lon)));
   mapInstance.on('click',event=>{if(document.getElementById('tabRcn')?.getAttribute('aria-selected')==='true')search(event.latlng.lat,event.latlng.lng);});
 })();
+
