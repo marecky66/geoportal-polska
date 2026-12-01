@@ -337,19 +337,57 @@ if (city && street && building) {
     const formatDate=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;
     return {start:formatDate(cutoff),end:formatDate(now)};
   }
-  // Kompletnosc zapytania jest obowiazkowa. Nie liczymy wyceny z ucietej strony WFS.
-  async function fetchCompleteAvmRadius(lat,lon,r){
-    const filter=makeFilter(lat,lon,r), seen=new Set(), items=[];
-    let complete=false;
-    for(let offset=0;offset<MAX_RECORDS;offset+=PAGE_SIZE){
-      const page=await fetchPage(filter,offset);
-      for(const row of page){
-        if(!seen.has(row.key)){seen.add(row.key);items.push(row);}
+  // AVM: dzielimy duży BBOX na mniejsze pola, gdy serwer WFS zwraca >= 1000 rekordów.
+  // Uwaga: odwrotna kolejność współrzędnych w GML jest celowa i odpowiada
+  // już działającej konfiguracji EPSG:2180 używanej w makeFilter().
+  const AVM_MAX_DEPTH = 7;
+  const AVM_MAX_QUERIES = 350;
+  const AVM_MAX_FEATURES = 60000;
+  function avmBboxFilter(box){
+    const [minX,minY,maxX,maxY] = box;
+    return `<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:gml="http://www.opengis.net/gml/3.2"><fes:BBOX><fes:ValueReference>geom</fes:ValueReference><gml:Envelope srsName="EPSG:2180"><gml:lowerCorner>${minY} ${minX}</gml:lowerCorner><gml:upperCorner>${maxY} ${maxX}</gml:upperCorner></gml:Envelope></fes:BBOX></fes:Filter>`;
+  }
+  async function fetchCompleteAvmRadius(lat,lon,r,expectedGeneration){
+    const [x,y] = avmLocationPoints(lat,lon);
+    const unique = new Map();
+    const statistics = {queries:0,tiles:0,split:0,records:0};
+    async function fetchTile(box,depth){
+      if(expectedGeneration!==avmGeneration)throw Error('Anulowano poprzednią analizę.');
+      if(++statistics.tiles>AVM_MAX_QUERIES)throw Error('Zbyt wiele zapytań do WFS. Spróbuj innej lokalizacji lub uruchom analizę z API.');
+      const filter=avmBboxFilter(box);
+      let localCount=0;
+      const local=[];
+      // Jeśli pobrano 1000 rekordów, uznajemy wycinek za potencjalnie ucięty.
+      for(let offset=0;offset<MAX_RECORDS;offset+=PAGE_SIZE){
+        if(expectedGeneration!==avmGeneration)throw Error('Anulowano poprzednią analizę.');
+        ++statistics.queries;
+        const page=await fetchPage(filter,offset);
+        localCount+=page.length;
+        local.push(...page);
+        if(page.length<PAGE_SIZE)break;
       }
-      if(page.length<PAGE_SIZE){complete=true;break;}
+      if(localCount>=MAX_RECORDS){
+        if(depth>=AVM_MAX_DEPTH || (box[2]-box[0])<1 || (box[3]-box[1])<1)
+          throw Error('WFS zwraca zbyt wiele rekordów nawet dla małego wycinka. Nie można potwierdzić kompletności próby.');
+        statistics.split++;
+        const [minX,minY,maxX,maxY]=box;
+        const midX=(minX+maxX)/2,midY=(minY+maxY)/2;
+        for(const sub of [
+          [minX,minY,midX,midY], [midX,minY,maxX,midY],
+          [minX,midY,midX,maxY], [midX,midY,maxX,maxY]
+        ])await fetchTile(sub,depth+1);
+        return;
+      }
+      for(const row of local){
+        if(!unique.has(row.key))unique.set(row.key,row);
+      }
+      statistics.records=unique.size;
+      if(unique.size>AVM_MAX_FEATURES)
+        throw Error('Przekroczono limit bezpieczeństwa pobieranych rekordów. Wymagane filtrowanie po stronie usługi WFS/API.');
     }
-    if(!complete)throw Error(`WFS osiągnął limit ${MAX_RECORDS} rekordów dla promienia ${r} m. Nie można zagwarantować doboru najbliższych transakcji. Zmniejsz obszar lub zastosuj pobieranie dzielone / serwerowe.`);
-    return items;
+    await fetchTile([x-r,y-r,x+r,y+r],0);
+    console.info('DRK AVM WFS - pobieranie dzielone:',{radius:r,...statistics});
+    return [...unique.values()];
   }
   function avmLocationPoints(lat,lon){
     const xy=proj4('EPSG:4326','EPSG:2180',[lon,lat]);
@@ -452,25 +490,25 @@ if (city && street && building) {
         avmMessage.textContent=`Pobieranie WFS: promień ${r} m…`;
         let rows;
         try {
-          rows=await fetchCompleteAvmRadius(lat,lon,r);
+          rows=await fetchCompleteAvmRadius(lat,lon,r,mine);
         } catch(error) {
           // Nie wykorzystujemy uciętej próby WFS. W mniejszym, kompletnym
           // promieniu możemy jednak mieć już wystarczające >= 30 porównań.
-          if(String(error.message).includes('osiągnął limit')) {
-            limitRadius=r;
-            if(chosen.length>=AVM_MIN) break;
-            throw Error(`WFS przekroczył limit ${MAX_RECORDS} rekordów w promieniu ${r} m, a w mniejszym kompletnym obszarze jest tylko ${chosen.length} kwalifikujących się transakcji (minimum ${AVM_MIN}). Nie obliczono wyceny.`);
-          }
           throw error;
         }
         if(mine!==avmGeneration)return;
         applyPackagePrices(rows);
+        const reject={nonResidential:0,missingGeometryOrPriceOrArea:0,outside24Months:0,outsideCircle:0};
         const eligible=rows.filter(row=>{
-          if(getKind(row)!=='mieszkalna'||!row.point2180||row.unit===null)return false;
-          if(!row.date||row.date<windowDates.start||row.date>windowDates.end)return false;
+          if(getKind(row)!=='mieszkalna'){reject.nonResidential++;return false;}
+          if(!row.point2180||row.unit===null){reject.missingGeometryOrPriceOrArea++;return false;}
+          if(!row.date||row.date<windowDates.start||row.date>windowDates.end){reject.outside24Months++;return false;}
           row.distance=Math.hypot(row.point2180.x-cx,row.point2180.y-cy);
-          return Number.isFinite(row.distance)&&row.distance<=r;
+          if(!Number.isFinite(row.distance)||row.distance>r){reject.outsideCircle++;return false;}
+          return true;
         });
+        console.info('DRK AVM - kwalifikacja:',{promien_m:r,pobrane:rows.length,kwalifikujace:eligible.length,odrzucone:reject,okres:windowDates});
+        avmMessage.textContent=`Promień ${r} m: ${eligible.length} / ${rows.length} kwalifikujących się transakcji (24 mies.).`;
         eligible.sort((a,b)=>a.distance-b.distance||String(a.key).localeCompare(String(b.key)));
         chosen=eligible.slice(0,AVM_MAX);
         // Wybieramy pierwszy kompletny promień z co najmniej 30 transakcjami.
