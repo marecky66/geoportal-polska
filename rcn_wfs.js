@@ -398,7 +398,8 @@ if (city && street && building) {
   }
   function avmConfidence(rows){
     const n=rows.length;
-    const similar=rows.filter(r=>r.weight>=80).length;
+    const similar90=rows.filter(r=>r.weight>=90).length;
+    const similar70=rows.filter(r=>r.weight>=70).length;
     const sumW=rows.reduce((s,r)=>s+r.weight,0);
     const sumW2=rows.reduce((s,r)=>s+r.weight*r.weight,0);
     const neff=sumW2?(sumW*sumW/sumW2):0;
@@ -407,9 +408,12 @@ if (city && street && building) {
     const cv=Math.sqrt(variance)/mean;
     const fallback=rows.filter(r=>r.priceBasis==='akt').length;
     // Jedynie robocze, jawne progi. Nie jest to statystyczny przedzial ufnosci.
-    const level=(similar>=20&&neff>=30&&cv<=0.20&&fallback/n<=0.1)?'Wysoka (robocza)':
-      (similar>=10&&neff>=15&&cv<=0.35&&fallback/n<=0.3)?'Umiarkowana (robocza)':'Niska (robocza)';
-    return {similar,neff,cv,fallback,level};
+    // Poziomy wiarygodnosci AVM: kryteria liczby podobnych transakcji,
+    // efektywnej wielkosci proby i wspolczynnika zmiennosci cen (CV).
+    // Warunki sa laczne; wysoka wiarygodnosc ma pierwszenstwo przed srednia.
+    const level=(similar90>=3&&neff>=30&&cv<=0.20)?'Wysoka (robocza)':
+      (similar70>=3&&neff>=15&&cv<=0.35)?'Średnia (robocza)':'Niska (robocza)';
+    return {similar90,similar70,neff,cv,fallback,level};
   }
   function showAvmResult(rows,subjectArea,windowDates,searchRadius,incomplete,quality){
     const sum=rows.reduce((a,r)=>a+r.weight,0);
@@ -427,12 +431,11 @@ if (city && street && building) {
       ['Wartość całkowita',fmt(Math.round(estimated))+' zł'],
       ['Liczba porównań',String(rows.length)+' (minimum 30, maksimum 100)'],
       ['Odrzucone odstające ceny RCN',String(quality.rejected.length)],
-      ['Transakcje z punktacją ≥ 80',String(conf.similar)],
+      ['Transakcje z punktacją ≥ 90',String(conf.similar90)],
+      ['Transakcje z punktacją ≥ 70',String(conf.similar70)],
       ['Wskaźnik wiarygodności',conf.level],
       ['Efektywna liczba transakcji',fmt(conf.neff,1)],
       ['Rozproszenie cen (ważony CV)',fmt(conf.cv*100,1)+'%'],
-      ['Cena całego aktu użyta zastępczo',String(conf.fallback)+' transakcji'],
-      ['Najdalsza użyta transakcja',fmt(Math.ceil(maxDist))+' m'],
       ['Okres według daty dokumentu',windowDates.start+' – '+windowDates.end]
     ])addPair(avmOutput,label,value);
     avmOutput.append(elt('p','rcn-detail-note','Wagi: maks. 70 pkt odległość + 30 pkt powierzchnia. Data jest tylko filtrem 24 miesięcy. Ceny nie są aktualizowane do dnia wyceny.'));
@@ -455,15 +458,15 @@ if (city && street && building) {
     const details=elt('details','');
     details.append(elt('summary','','Transakcje przyjęte do oszacowania ('+rows.length+')'));
     const table=elt('table');
-    table.style.cssText='width:100%;font-size:12px;border-collapse:collapse;';
+    table.style.cssText='width:100%;font-size:12px;border-collapse:collapse;table-layout:auto;';
     const thead=elt('thead'), tr=elt('tr');
-    ['Lp.','Odległ.','Pow.','Cena zł/m²','Pkt','Źródło'].forEach(x=>{const cell=elt('th','',x);cell.style.textAlign='left';cell.style.padding='4px';tr.append(cell);});
+    ['Lp.','Adres lokalu','Pow.','Cena zł/m²','Pkt','Źródło'].forEach(x=>{const cell=elt('th','',x);cell.style.textAlign='left';cell.style.padding='4px';tr.append(cell);});
     thead.append(tr);table.append(thead);
     const tbody=elt('tbody');
     rows.forEach((r,i)=>{
       const line=elt('tr');
-      [i+1,fmt(Math.round(r.distance))+' m',fmt(r.area,2)+' m²',fmt(Math.round(r.unit)),r.weight,r.priceBasis==='akt'?'Akt*':'Lokal'].forEach(x=>{
-        const cell=elt('td','',x);cell.style.padding='4px';cell.style.borderTop='1px solid #ddd';line.append(cell);
+      [i+1,findAddress(r.props?.LOK_ADRES,r),fmt(r.area,2)+' m²',fmt(Math.round(r.unit)),r.weight,r.priceBasis==='akt'?'Akt*':'Lokal'].forEach(x=>{
+        const cell=elt('td','',x);cell.style.padding='5px 4px';cell.style.borderTop='1px solid #ddd';cell.style.overflowWrap='anywhere';line.append(cell);
       });tbody.append(line);
     });
     table.append(tbody);details.append(table);avmOutput.append(details);
@@ -472,7 +475,7 @@ if (city && street && building) {
     rows.forEach(r=>{
       const ll=proj4('EPSG:2180','EPSG:4326',[r.point2180.x,r.point2180.y]);
       if(!ll.every(Number.isFinite))return;
-      const color=r.weight>=80?'#228b22':r.weight>=60?'#e6a51a':'#d95d39';
+      const color=r.weight>=90?'#228b22':r.weight>=70?'#e6a51a':'#d95d39';
       const item=L.circleMarker([ll[1],ll[0]],{pane:avmPaneName,radius:5,color:'#fff',weight:1.2,fillColor:color,fillOpacity:0.9});
       const popup=elt('div');
       popup.append(elt('strong','',`Cena: ${fmt(Math.round(r.unit))} zł/m²`));
