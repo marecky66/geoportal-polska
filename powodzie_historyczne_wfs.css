@@ -1,0 +1,17 @@
+/* Isolated styling: no changes to existing Geoportal DRK modules. */
+.drk-worp {border:1px solid #d5dfe8;border-radius:10px;padding:14px;margin:12px 0;background:#fff;color:#1f2937;font:inherit}
+.drk-worp__title {font-size:1rem;margin:0 0 7px;font-weight:700}
+.drk-worp__description,.drk-worp__footnote {font-size:.82rem;line-height:1.45;color:#526174;margin:6px 0 10px}
+.drk-worp__footnote {margin-top:11px}
+.drk-worp__state {font-size:.88rem;background:#eef3f8;border-radius:7px;padding:9px;margin:9px 0}
+.drk-worp__state[data-kind="success"] {background:#e5f5ec;color:#136b43}
+.drk-worp__state[data-kind="error"] {background:#fceced;color:#9e252c}
+.drk-worp__metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:9px 0}
+.drk-worp__metrics>div {background:#f3f6fa;padding:9px;border-radius:7px;text-align:center}
+.drk-worp__metrics small {display:block;font-size:.73rem;line-height:1.2;color:#566475;min-height:2em}
+.drk-worp__metrics strong {display:block;font-size:1.4rem;margin-top:3px}
+.drk-worp__date-list,.drk-worp__point {font-size:.84rem;margin-top:6px;line-height:1.45}
+.drk-worp__point {color:#64748b;font-size:.76rem}
+.drk-worp__retry {border:1px solid #b1c2d3;border-radius:6px;background:#fff;color:#25364c;cursor:pointer;padding:7px 10px;margin-top:10px}
+.drk-worp__retry:disabled {opacity:.5;cursor:default}
+@media (max-width:380px){.drk-worp__metrics {grid-template-columns:1fr}}
