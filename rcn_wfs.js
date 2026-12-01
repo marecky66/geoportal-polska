@@ -104,8 +104,8 @@ if (city && street && building) {
       String(a.key).localeCompare(String(b.key))
     );
 }
-  // Priorytet: cena lokalu -> cena calego aktu (zachowujemy informacje o podstawie ceny).
-  // Podstawa ceny pozostaje w rekordzie dla przejrzystosci danych, bez wplywu na score.
+  // Priorytet: cena lokalu -> cena calego aktu (z jawnym ostrzezeniem).
+  // Cena aktu moze zawierac garaz lub inne skladniki; nie jest cena czystego lokalu.
   function applyPackagePrices(items) {
     for (const r of items) {
       r.effectivePrice = r.price ?? r.transactionPrice ?? null;
@@ -157,12 +157,13 @@ if (city && street && building) {
     if(skippedGeometry)results.append(elt('p','rcn-detail-note',`Pominięto ${skippedGeometry} rekordów bez współrzędnych, których nie można zweryfikować względem bufora.`));
     if(truncated)results.append(elt('p','rcn-detail-note',`Osiągnięto limit ${MAX_RECORDS} rekordów. Wyniki i statystyki mogą być niepełne.`));
     if(!chosen.length){results.append(elt('p','rcn-detail-note','Brak rekordów dla wybranego filtra.'));return;}
+    if(chosen.some(r=>r.priceBasis==='akt'))results.append(elt('p','rcn-detail-note','* Cena całego aktu jest zastępcza i może obejmować inne składniki (np. garaż).')); 
     for(const [i,r] of chosen.entries()){
       const card=elt('details','rcn-list-item');const summary=elt('summary');
       summary.append(elt('div','rcn-list-title',titleFor(r,i)));
       summary.append(elt('div','rcn-list-address',findAddress(r.props.LOK_ADRES, r)));
       const grid=elt('div','rcn-list-grid');
-      const vals=[['Powierzchnia',r.area===null?'Brak danych':fmt(r.area,2)+' m²'],['Cena',fmtPrice(r.effectivePrice)],['Źródło ceny',r.priceBasis==='lokal'?'Cena lokalu':r.priceBasis==='akt'?'Cena całego aktu':'Brak'],['Cena za m²',r.unit===null?'Brak danych':fmt(Math.round(r.unit))+' zł/m²'],['Data transakcji',r.date||'Brak danych']];
+      const vals=[['Powierzchnia',r.area===null?'Brak danych':fmt(r.area,2)+' m²'],['Cena',fmtPrice(r.effectivePrice)],['Źródło ceny',r.priceBasis==='lokal'?'Cena lokalu':r.priceBasis==='akt'?'Cena całego aktu*':'Brak'],['Cena za m²',r.unit===null?'Brak danych':fmt(Math.round(r.unit))+' zł/m²'],['Data transakcji',r.date||'Brak danych']];
       for(const [k,v] of vals){const cell=elt('div','rcn-list-cell');cell.append(elt('small','',k),elt('strong','',v));grid.append(cell);}
       summary.append(grid);card.append(summary);
       const detail=elt('div','rcn-detail');
@@ -291,7 +292,7 @@ if (city && street && building) {
   avmSection.style.cssText = 'margin:14px 0;padding:14px;border:1px solid #b8cbd5;border-radius:10px;background:#fff;';
   const avmTitle = elt('h3', '', 'Automatyczne oszacowanie lokalu (AVM)');
   avmTitle.style.margin = '0 0 8px';
-  const avmInfo = elt('p', 'rcn-detail-note', 'Wybierz adres albo kliknij mapę w module Rzeczoznawca. Podaj powierzchnię i uruchom analizę. Dane: ostatnie 24 miesiące, minimum 30 i maksymalnie 100 najbliższych transakcji.');
+  const avmInfo = elt('p', 'rcn-detail-note', 'Wybierz adres albo kliknij mapę w module Rzeczoznawca. Podaj powierzchnię i uruchom analizę. Dane: ostatnie 24 miesiące, minimum 30 i maksymalnie 100 najbliższych transakcji po odrzuceniu skrajnie odstających cen.');
   const avmAreaLabel = elt('label','','Powierzchnia użytkowa wycenianego lokalu [m²]');
   avmAreaLabel.htmlFor = 'drkAvmArea';
   const avmArea = elt('input');
@@ -310,6 +311,12 @@ if (city && street && building) {
   const AVM_RADII = [2, 5, 10, 15, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500, 2500, 5000];
   const AVM_MIN = 30;
   const AVM_MAX = 100;
+  // Kontrola jakości danych wejściowych, niezależna od wag podobieństwa.
+  const AVM_OUTLIER_MIN_RATIO = 0.25; // < 25% mediany wymaga odrzucenia
+  const AVM_OUTLIER_MAX_RATIO = 4.0;  // > 400% mediany wymaga odrzucenia
+  const AVM_OUTLIER_MAD_Z = 3.5;
+  const AVM_OUTLIER_MAD_MIN_FACTOR = 2.5; // nie odrzucamy umiarkowanych odchyleń
+
   const avmPaneName='drkAvmPane';
   if(!mapInstance.getPane(avmPaneName)){
     mapInstance.createPane(avmPaneName);
@@ -336,57 +343,19 @@ if (city && street && building) {
     const formatDate=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;
     return {start:formatDate(cutoff),end:formatDate(now)};
   }
-  // AVM: dzielimy duży BBOX na mniejsze pola, gdy serwer WFS zwraca >= 1000 rekordów.
-  // Uwaga: odwrotna kolejność współrzędnych w GML jest celowa i odpowiada
-  // już działającej konfiguracji EPSG:2180 używanej w makeFilter().
-  const AVM_MAX_DEPTH = 7;
-  const AVM_MAX_QUERIES = 350;
-  const AVM_MAX_FEATURES = 60000;
-  function avmBboxFilter(box){
-    const [minX,minY,maxX,maxY] = box;
-    return `<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:gml="http://www.opengis.net/gml/3.2"><fes:BBOX><fes:ValueReference>geom</fes:ValueReference><gml:Envelope srsName="EPSG:2180"><gml:lowerCorner>${minY} ${minX}</gml:lowerCorner><gml:upperCorner>${maxY} ${maxX}</gml:upperCorner></gml:Envelope></fes:BBOX></fes:Filter>`;
-  }
-  async function fetchCompleteAvmRadius(lat,lon,r,expectedGeneration){
-    const [x,y] = avmLocationPoints(lat,lon);
-    const unique = new Map();
-    const statistics = {queries:0,tiles:0,split:0,records:0};
-    async function fetchTile(box,depth){
-      if(expectedGeneration!==avmGeneration)throw Error('Anulowano poprzednią analizę.');
-      if(++statistics.tiles>AVM_MAX_QUERIES)throw Error('Zbyt wiele zapytań do WFS. Spróbuj innej lokalizacji lub uruchom analizę z API.');
-      const filter=avmBboxFilter(box);
-      let localCount=0;
-      const local=[];
-      // Jeśli pobrano 1000 rekordów, uznajemy wycinek za potencjalnie ucięty.
-      for(let offset=0;offset<MAX_RECORDS;offset+=PAGE_SIZE){
-        if(expectedGeneration!==avmGeneration)throw Error('Anulowano poprzednią analizę.');
-        ++statistics.queries;
-        const page=await fetchPage(filter,offset);
-        localCount+=page.length;
-        local.push(...page);
-        if(page.length<PAGE_SIZE)break;
+  // Kompletnosc zapytania jest obowiazkowa. Nie liczymy wyceny z ucietej strony WFS.
+  async function fetchCompleteAvmRadius(lat,lon,r){
+    const filter=makeFilter(lat,lon,r), seen=new Set(), items=[];
+    let complete=false;
+    for(let offset=0;offset<MAX_RECORDS;offset+=PAGE_SIZE){
+      const page=await fetchPage(filter,offset);
+      for(const row of page){
+        if(!seen.has(row.key)){seen.add(row.key);items.push(row);}
       }
-      if(localCount>=MAX_RECORDS){
-        if(depth>=AVM_MAX_DEPTH || (box[2]-box[0])<1 || (box[3]-box[1])<1)
-          throw Error('WFS zwraca zbyt wiele rekordów nawet dla małego wycinka. Nie można potwierdzić kompletności próby.');
-        statistics.split++;
-        const [minX,minY,maxX,maxY]=box;
-        const midX=(minX+maxX)/2,midY=(minY+maxY)/2;
-        for(const sub of [
-          [minX,minY,midX,midY], [midX,minY,maxX,midY],
-          [minX,midY,midX,maxY], [midX,midY,maxX,maxY]
-        ])await fetchTile(sub,depth+1);
-        return;
-      }
-      for(const row of local){
-        if(!unique.has(row.key))unique.set(row.key,row);
-      }
-      statistics.records=unique.size;
-      if(unique.size>AVM_MAX_FEATURES)
-        throw Error('Przekroczono limit bezpieczeństwa pobieranych rekordów. Wymagane filtrowanie po stronie usługi WFS/API.');
+      if(page.length<PAGE_SIZE){complete=true;break;}
     }
-    await fetchTile([x-r,y-r,x+r,y+r],0);
-    console.info('DRK AVM WFS - pobieranie dzielone:',{radius:r,...statistics});
-    return [...unique.values()];
+    if(!complete)throw Error(`WFS osiągnął limit ${MAX_RECORDS} rekordów dla promienia ${r} m. Nie można zagwarantować doboru najbliższych transakcji. Zmniejsz obszar lub zastosuj pobieranie dzielone / serwerowe.`);
+    return items;
   }
   function avmLocationPoints(lat,lon){
     const xy=proj4('EPSG:4326','EPSG:2180',[lon,lat]);
@@ -399,39 +368,50 @@ if (city && street && building) {
     const areaScore=diff<=0.20+1e-10?30:diff<=0.30+1e-10?20:diff<=0.50+1e-10?10:0;
     return {locationScore,areaScore,weight:locationScore+areaScore};
   }
-  // Wskaznik wiarygodnosci wyznaczamy tylko z liczby transakcji
-  // o punktacji STRICT >90 i STRICT >70. Bez dodatkowych progow CV/Neff.
+  function avmMedian(values){
+    const v=values.filter(Number.isFinite).sort((a,b)=>a-b);
+    if(!v.length)return null;
+    const i=Math.floor(v.length/2);
+    return v.length%2?v[i]:(v[i-1]+v[i])/2;
+  }
+  // Odrzucenie ewidentnych błędów (np. brak przecinka w cenie),
+  // a nie automatyczna korekta danych źródłowych RCN.
+  // Mediana i MAD w skali logarytmicznej chronią przed pojedynczymi
+  // cenami 10x/100x większymi od typowych dla lokalnej próby.
+  function avmFilterOutliers(rows){
+    const positive=rows.filter(r=>Number.isFinite(r.unit)&&r.unit>0);
+    const rejected=rows.filter(r=>!Number.isFinite(r.unit)||r.unit<=0).map(r=>({...r,qualityReason:'Nieprawidłowa cena jednostkowa'}));
+    if(positive.length<AVM_MIN)return {accepted:positive,rejected,median:null,low:null,high:null};
+    const logPrices=positive.map(r=>Math.log(r.unit));
+    const center=avmMedian(logPrices);
+    const mad=avmMedian(logPrices.map(v=>Math.abs(v-center)));
+    const factor=Math.min(AVM_OUTLIER_MAX_RATIO,Math.max(AVM_OUTLIER_MAD_MIN_FACTOR,Math.exp(AVM_OUTLIER_MAD_Z*1.4826*mad)));
+    const median=Math.exp(center);
+    const low=Math.max(median*AVM_OUTLIER_MIN_RATIO,median/factor);
+    const high=Math.min(median*AVM_OUTLIER_MAX_RATIO,median*factor);
+    const accepted=[];
+    positive.forEach(r=>{
+      if(r.unit<low||r.unit>high)rejected.push({...r,qualityReason:'Cena za m² poza odpornym przedziałem lokalnym'});
+      else accepted.push(r);
+    });
+    return {accepted,rejected,median,low,high};
+  }
   function avmConfidence(rows){
-    const over90=rows.filter(r=>r.weight>90).length;
-    const over70=rows.filter(r=>r.weight>70).length;
+    const n=rows.length;
+    const similar=rows.filter(r=>r.weight>=80).length;
     const sumW=rows.reduce((s,r)=>s+r.weight,0);
     const sumW2=rows.reduce((s,r)=>s+r.weight*r.weight,0);
     const neff=sumW2?(sumW*sumW/sumW2):0;
     const mean=rows.reduce((s,r)=>s+r.unit*r.weight,0)/sumW;
     const variance=rows.reduce((s,r)=>s+r.weight*(r.unit-mean)**2,0)/sumW;
-    const cv=mean>0?Math.sqrt(variance)/mean:0;
-    const level=over90>=3?'Wysoka':over70>=3?'Średnia':'Niska';
-    return {over90,over70,neff,cv,level};
+    const cv=Math.sqrt(variance)/mean;
+    const fallback=rows.filter(r=>r.priceBasis==='akt').length;
+    // Jedynie robocze, jawne progi. Nie jest to statystyczny przedzial ufnosci.
+    const level=(similar>=20&&neff>=30&&cv<=0.20&&fallback/n<=0.1)?'Wysoka (robocza)':
+      (similar>=10&&neff>=15&&cv<=0.35&&fallback/n<=0.3)?'Umiarkowana (robocza)':'Niska (robocza)';
+    return {similar,neff,cv,fallback,level};
   }
-  // Adres w wykazie AVM: ulica, numer budynku i TYLKO jawnie podany nr lokalu.
-  // Identyfikator LOK_ID_LOKALU nie jest wiarygodnym numerem porzadkowym lokalu.
-  function avmAddress(record){
-    const props=record.props||{};
-    const raw=String(props.LOK_ADRES||'');
-    const field=(name)=>{
-      const match=raw.match(new RegExp('(?:^|[;,])\\s*'+name+':\\s*([^;,]+)','i'));
-      return match?.[1]?.trim()||'';
-    };
-    const street=String(field('UL')||props.LOK_ULICA||props.ULICA||'')
-      .replace(/^(ulica|ul\.)\s+/i,'').trim();
-    const building=String(field('NR_PORZ')||props.LOK_NR_BUD||props.NR_PORZ||'').trim();
-    const unit=String(field('NR_LOK')||field('NR_LOKALU')||props.LOK_NR_LOK||'').trim();
-    if(street && building)return `${street} ${building}${unit?'/'+unit:''}`;
-    if(street)return street+(unit?' /'+unit:'');
-    // Przy adresie w formacie dowolnym nie wydobywamy nr lokalu z identyfikatora.
-    return raw && !raw.includes(':')?raw:'Adres nieudostępniony w RCN';
-  }
-  function showAvmResult(rows,subjectArea,windowDates,searchRadius,incomplete){
+  function showAvmResult(rows,subjectArea,windowDates,searchRadius,incomplete,quality){
     const sum=rows.reduce((a,r)=>a+r.weight,0);
     if(!sum)throw Error('Wybrane transakcje mają zerowe podobieństwo.');
     const price=rows.reduce((a,r)=>a+r.unit*r.weight,0)/sum;
@@ -446,28 +426,44 @@ if (city && street && building) {
       ['Cena za 1 m²',fmt(Math.round(price))+' zł/m²'],
       ['Wartość całkowita',fmt(Math.round(estimated))+' zł'],
       ['Liczba porównań',String(rows.length)+' (minimum 30, maksimum 100)'],
-      ['Transakcje z punktacją > 90',String(conf.over90)],
-      ['Transakcje z punktacją > 70',String(conf.over70)],
+      ['Odrzucone odstające ceny RCN',String(quality.rejected.length)],
+      ['Transakcje z punktacją ≥ 80',String(conf.similar)],
       ['Wskaźnik wiarygodności',conf.level],
       ['Efektywna liczba transakcji',fmt(conf.neff,1)],
       ['Rozproszenie cen (ważony CV)',fmt(conf.cv*100,1)+'%'],
+      ['Cena całego aktu użyta zastępczo',String(conf.fallback)+' transakcji'],
       ['Najdalsza użyta transakcja',fmt(Math.ceil(maxDist))+' m'],
       ['Okres według daty dokumentu',windowDates.start+' – '+windowDates.end]
     ])addPair(avmOutput,label,value);
     avmOutput.append(elt('p','rcn-detail-note','Wagi: maks. 70 pkt odległość + 30 pkt powierzchnia. Data jest tylko filtrem 24 miesięcy. Ceny nie są aktualizowane do dnia wyceny.'));
+    if(quality.median!==null){
+      avmOutput.append(elt('p','rcn-detail-note',`Kontrola cen: mediana lokalnej próby ${fmt(Math.round(quality.median))} zł/m²; zaakceptowany zakres ${fmt(Math.round(quality.low))}–${fmt(Math.round(quality.high))} zł/m². Ceny spoza zakresu wykluczono przed naliczeniem wag.`));
+    }
+    if(quality.rejected.length){
+      const rejectedDetails=elt('details');
+      rejectedDetails.append(elt('summary','',`Odrzucone rekordy RCN (${quality.rejected.length}) — kontrola jakości`));
+      const list=elt('div','rcn-detail-note');
+      quality.rejected.slice(0,30).forEach(r=>{
+        list.append(elt('div','',`${r.date||'Brak daty'} · ${Number.isFinite(r.unit)?fmt(Math.round(r.unit))+' zł/m²':'cena niepoprawna'} · ${r.qualityReason}`));
+      });
+      if(quality.rejected.length>30)list.append(elt('div','',`…oraz ${quality.rejected.length-30} kolejnych`));
+      rejectedDetails.append(list);avmOutput.append(rejectedDetails);
+    }
+
+    if(conf.fallback)avmOutput.append(elt('p','rcn-detail-note','Uwaga: cena całego aktu może zawierać miejsca postojowe, komórki lub inne składniki, co zawyża cenę jednostkową lokalu.'));
     if(incomplete)avmOutput.append(elt('p','rcn-detail-note',`Użyto ${rows.length} transakcji; mniej niż docelowe 100. Wynik wymaga ostrożniejszej interpretacji.`));
     const details=elt('details','');
     details.append(elt('summary','','Transakcje przyjęte do oszacowania ('+rows.length+')'));
     const table=elt('table');
-    table.style.cssText='width:100%;font-size:11px;border-collapse:collapse;table-layout:auto;';
+    table.style.cssText='width:100%;font-size:12px;border-collapse:collapse;';
     const thead=elt('thead'), tr=elt('tr');
-    ['Lp.','Adres','Pow.','Cena zł/m²','Pkt'].forEach(x=>{const cell=elt('th','',x);cell.style.textAlign='left';cell.style.padding='4px';tr.append(cell);});
+    ['Lp.','Odległ.','Pow.','Cena zł/m²','Pkt','Źródło'].forEach(x=>{const cell=elt('th','',x);cell.style.textAlign='left';cell.style.padding='4px';tr.append(cell);});
     thead.append(tr);table.append(thead);
     const tbody=elt('tbody');
     rows.forEach((r,i)=>{
       const line=elt('tr');
-      [i+1,avmAddress(r),fmt(r.area,2)+' m²',fmt(Math.round(r.unit)),r.weight].forEach(x=>{
-        const cell=elt('td','',x);cell.style.padding='4px';cell.style.borderTop='1px solid #ddd';cell.style.overflowWrap='anywhere';line.append(cell);
+      [i+1,fmt(Math.round(r.distance))+' m',fmt(r.area,2)+' m²',fmt(Math.round(r.unit)),r.weight,r.priceBasis==='akt'?'Akt*':'Lokal'].forEach(x=>{
+        const cell=elt('td','',x);cell.style.padding='4px';cell.style.borderTop='1px solid #ddd';line.append(cell);
       });tbody.append(line);
     });
     table.append(tbody);details.append(table);avmOutput.append(details);
@@ -481,7 +477,7 @@ if (city && street && building) {
       const popup=elt('div');
       popup.append(elt('strong','',`Cena: ${fmt(Math.round(r.unit))} zł/m²`));
       popup.append(elt('div','',`Odległość: ${fmt(Math.round(r.distance))} m; powierzchnia: ${fmt(r.area,2)} m²`));
-      popup.append(elt('div','',`Waga: ${r.weight}/100; data: ${r.date}; ${r.priceBasis==='akt'?'cena aktu':'cena lokalu'}`));
+      popup.append(elt('div','',`Waga: ${r.weight}/100; data: ${r.date}; ${r.priceBasis==='akt'?'cena aktu*':'cena lokalu'}`));
       item.bindPopup(popup);item.addTo(avmLayer);
     });
     if(maxDist>0){avmBuffer=L.circle([avmLocation.lat,avmLocation.lon],{
@@ -498,45 +494,47 @@ if (city && street && building) {
     try{
       const [cx,cy]=avmLocationPoints(lat,lon);
       const windowDates=cutoff24Months();
-      let chosen=[],usedRadius=0,limitRadius=null;
+      let chosen=[],usedRadius=0,limitRadius=null,quality={rejected:[],median:null,low:null,high:null};
       for(const r of AVM_RADII){
         if(mine!==avmGeneration)return;
         usedRadius=r;
         avmMessage.textContent=`Pobieranie WFS: promień ${r} m…`;
         let rows;
         try {
-          rows=await fetchCompleteAvmRadius(lat,lon,r,mine);
+          rows=await fetchCompleteAvmRadius(lat,lon,r);
         } catch(error) {
           // Nie wykorzystujemy uciętej próby WFS. W mniejszym, kompletnym
           // promieniu możemy jednak mieć już wystarczające >= 30 porównań.
+          if(String(error.message).includes('osiągnął limit')) {
+            limitRadius=r;
+            if(chosen.length>=AVM_MIN) break;
+            throw Error(`WFS przekroczył limit ${MAX_RECORDS} rekordów w promieniu ${r} m, a w mniejszym kompletnym obszarze jest tylko ${chosen.length} kwalifikujących się transakcji (minimum ${AVM_MIN}). Nie obliczono wyceny.`);
+          }
           throw error;
         }
         if(mine!==avmGeneration)return;
         applyPackagePrices(rows);
-        const reject={nonResidential:0,missingGeometryOrPriceOrArea:0,outside24Months:0,outsideCircle:0};
         const eligible=rows.filter(row=>{
-          if(getKind(row)!=='mieszkalna'){reject.nonResidential++;return false;}
-          if(!row.point2180||row.unit===null){reject.missingGeometryOrPriceOrArea++;return false;}
-          if(!row.date||row.date<windowDates.start||row.date>windowDates.end){reject.outside24Months++;return false;}
+          if(getKind(row)!=='mieszkalna'||!row.point2180||row.unit===null)return false;
+          if(!row.date||row.date<windowDates.start||row.date>windowDates.end)return false;
           row.distance=Math.hypot(row.point2180.x-cx,row.point2180.y-cy);
-          if(!Number.isFinite(row.distance)||row.distance>r){reject.outsideCircle++;return false;}
-          return true;
+          return Number.isFinite(row.distance)&&row.distance<=r;
         });
-        console.info('DRK AVM - kwalifikacja:',{promien_m:r,pobrane:rows.length,kwalifikujace:eligible.length,odrzucone:reject,okres:windowDates});
-        avmMessage.textContent=`Promień ${r} m: ${eligible.length} / ${rows.length} kwalifikujących się transakcji (24 mies.).`;
         eligible.sort((a,b)=>a.distance-b.distance||String(a.key).localeCompare(String(b.key)));
-        chosen=eligible.slice(0,AVM_MAX);
-        // Wybieramy pierwszy kompletny promień z co najmniej 30 transakcjami.
-        // Jeżeli jest ich 30-100, nie rozszerzamy obszaru tylko po to,
-        // żeby wymusić dokładnie 100 (zachowujemy lokalne podobieństwo).
+        // Filtrujemy ceny PRZED wyborem 100 najbliższych, aby błędna
+        // transakcja nie zajmowała miejsca poprawnej transakcji.
+        quality=avmFilterOutliers(eligible);
+        chosen=quality.accepted.slice(0,AVM_MAX);
+        // Minimum 30 dotyczy rekordów PO kontroli jakości.
+        // Jeżeli ich brakuje, próbujemy kolejnego kompletnego promienia.
         if(chosen.length>=AVM_MIN)break;
       }
       if(mine!==avmGeneration)return;
-      if(chosen.length<AVM_MIN) throw Error(`Znaleziono tylko ${chosen.length} transakcji spełniających warunki z 24 miesięcy w dostępnym obszarze (minimum ${AVM_MIN}). Nie obliczono wyceny.`);
+      if(chosen.length<AVM_MIN) throw Error(`Po kontroli odstających cen pozostało tylko ${chosen.length} transakcji w dostępnym obszarze (minimum ${AVM_MIN}). Nie obliczono wyceny.`);
       const scored=chosen.map(row=>({...row,...avmSimilarity(row.distance,row.area,subjectArea)})).filter(row=>row.weight>0);
       if(scored.length<AVM_MIN)throw Error(`Tylko ${scored.length} transakcji ma dodatnią wagę podobieństwa (minimum ${AVM_MIN}). Nie obliczono wartości.`);
-      avmMessage.textContent=`Analiza zakończona: ${scored.length} transakcji (spośród ${chosen.length} najbliższych).`;
-      showAvmResult(scored,subjectArea,windowDates,usedRadius,scored.length<AVM_MAX);
+      avmMessage.textContent=`Analiza zakończona: ${scored.length} transakcji; odrzucono ${quality.rejected.length} rekordów z podejrzaną ceną.`;
+      showAvmResult(scored,subjectArea,windowDates,usedRadius,scored.length<AVM_MAX,quality);
     }catch(error){
       if(mine!==avmGeneration)return;
       avmMessage.textContent='Nie można obliczyć wyceny: '+error.message;
