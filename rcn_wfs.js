@@ -292,7 +292,7 @@ if (city && street && building) {
   avmSection.style.cssText = 'margin:14px 0;padding:14px;border:1px solid #b8cbd5;border-radius:10px;background:#fff;';
   const avmTitle = elt('h3', '', 'Automatyczne oszacowanie lokalu (AVM)');
   avmTitle.style.margin = '0 0 8px';
-  const avmInfo = elt('p', 'rcn-detail-note', 'Wybierz adres albo kliknij mapę w module Rzeczoznawca. Podaj powierzchnię i uruchom analizę. Dane: ostatnie 24 miesiące, do 100 najbliższych transakcji.');
+  const avmInfo = elt('p', 'rcn-detail-note', 'Wybierz adres albo kliknij mapę w module Rzeczoznawca. Podaj powierzchnię i uruchom analizę. Dane: ostatnie 24 miesiące, minimum 30 i maksymalnie 100 najbliższych transakcji.');
   const avmAreaLabel = elt('label','','Powierzchnia użytkowa wycenianego lokalu [m²]');
   avmAreaLabel.htmlFor = 'drkAvmArea';
   const avmArea = elt('input');
@@ -308,7 +308,8 @@ if (city && street && building) {
   avmSection.append(avmTitle,avmInfo,avmAreaLabel,avmArea,avmBtn,avmMessage,avmOutput);
   control.before(avmSection);
   let avmGeneration = 0, avmLocation = null, avmLayer = null, avmBuffer = null;
-  const AVM_RADII = [30, 50, 100, 200, 300, 500, 750, 1000, 1500, 2500, 5000];
+  const AVM_RADII = [2, 5, 10, 15, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500, 2500, 5000];
+  const AVM_MIN = 30;
   const AVM_MAX = 100;
   const avmPaneName='drkAvmPane';
   if(!mapInstance.getPane(avmPaneName)){
@@ -390,7 +391,7 @@ if (city && street && building) {
     for(const [label,value] of [
       ['Cena za 1 m²',fmt(Math.round(price))+' zł/m²'],
       ['Wartość całkowita',fmt(Math.round(estimated))+' zł'],
-      ['Liczba porównań',String(rows.length)+' / 100'],
+      ['Liczba porównań',String(rows.length)+' (minimum 30, maksimum 100)'],
       ['Transakcje z punktacją ≥ 80',String(conf.similar)],
       ['Wskaźnik wiarygodności',conf.level],
       ['Efektywna liczba transakcji',fmt(conf.neff,1)],
@@ -401,7 +402,7 @@ if (city && street && building) {
     ])addPair(avmOutput,label,value);
     avmOutput.append(elt('p','rcn-detail-note','Wagi: maks. 70 pkt odległość + 30 pkt powierzchnia. Data jest tylko filtrem 24 miesięcy. Ceny nie są aktualizowane do dnia wyceny.'));
     if(conf.fallback)avmOutput.append(elt('p','rcn-detail-note','Uwaga: cena całego aktu może zawierać miejsca postojowe, komórki lub inne składniki, co zawyża cenę jednostkową lokalu.'));
-    if(incomplete)avmOutput.append(elt('p','rcn-detail-note',`Znaleziono mniej niż 100 transakcji w maksymalnym promieniu ${searchRadius} m. Wynik obarczony dodatkową niepewnością.`));
+    if(incomplete)avmOutput.append(elt('p','rcn-detail-note',`Użyto ${rows.length} transakcji; mniej niż docelowe 100. Wynik wymaga ostrożniejszej interpretacji.`));
     const details=elt('details','');
     details.append(elt('summary','','Transakcje przyjęte do oszacowania ('+rows.length+')'));
     const table=elt('table');
@@ -444,12 +445,24 @@ if (city && street && building) {
     try{
       const [cx,cy]=avmLocationPoints(lat,lon);
       const windowDates=cutoff24Months();
-      let chosen=[],usedRadius=0;
+      let chosen=[],usedRadius=0,limitRadius=null;
       for(const r of AVM_RADII){
         if(mine!==avmGeneration)return;
         usedRadius=r;
         avmMessage.textContent=`Pobieranie WFS: promień ${r} m…`;
-        const rows=await fetchCompleteAvmRadius(lat,lon,r);
+        let rows;
+        try {
+          rows=await fetchCompleteAvmRadius(lat,lon,r);
+        } catch(error) {
+          // Nie wykorzystujemy uciętej próby WFS. W mniejszym, kompletnym
+          // promieniu możemy jednak mieć już wystarczające >= 30 porównań.
+          if(String(error.message).includes('osiągnął limit')) {
+            limitRadius=r;
+            if(chosen.length>=AVM_MIN) break;
+            throw Error(`WFS przekroczył limit ${MAX_RECORDS} rekordów w promieniu ${r} m, a w mniejszym kompletnym obszarze jest tylko ${chosen.length} kwalifikujących się transakcji (minimum ${AVM_MIN}). Nie obliczono wyceny.`);
+          }
+          throw error;
+        }
         if(mine!==avmGeneration)return;
         applyPackagePrices(rows);
         const eligible=rows.filter(row=>{
@@ -460,13 +473,17 @@ if (city && street && building) {
         });
         eligible.sort((a,b)=>a.distance-b.distance||String(a.key).localeCompare(String(b.key)));
         chosen=eligible.slice(0,AVM_MAX);
-        if(chosen.length>=AVM_MAX)break;
+        // Wybieramy pierwszy kompletny promień z co najmniej 30 transakcjami.
+        // Jeżeli jest ich 30-100, nie rozszerzamy obszaru tylko po to,
+        // żeby wymusić dokładnie 100 (zachowujemy lokalne podobieństwo).
+        if(chosen.length>=AVM_MIN)break;
       }
       if(mine!==avmGeneration)return;
+      if(chosen.length<AVM_MIN) throw Error(`Znaleziono tylko ${chosen.length} transakcji spełniających warunki z 24 miesięcy w dostępnym obszarze (minimum ${AVM_MIN}). Nie obliczono wyceny.`);
       const scored=chosen.map(row=>({...row,...avmSimilarity(row.distance,row.area,subjectArea)})).filter(row=>row.weight>0);
-      if(scored.length===0)throw Error('Brak transakcji z dodatnią wagą w dostępnym obszarze i okresie 24 miesięcy. Nie obliczono wartości.');
+      if(scored.length<AVM_MIN)throw Error(`Tylko ${scored.length} transakcji ma dodatnią wagę podobieństwa (minimum ${AVM_MIN}). Nie obliczono wartości.`);
       avmMessage.textContent=`Analiza zakończona: ${scored.length} transakcji (spośród ${chosen.length} najbliższych).`;
-      showAvmResult(scored,subjectArea,windowDates,usedRadius,chosen.length<AVM_MAX);
+      showAvmResult(scored,subjectArea,windowDates,usedRadius,scored.length<AVM_MAX);
     }catch(error){
       if(mine!==avmGeneration)return;
       avmMessage.textContent='Nie można obliczyć wyceny: '+error.message;
