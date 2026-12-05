@@ -1,4 +1,5 @@
 'use strict';
+console.info('Geoportal DRK Otoczenie v27');
 (() => {
   const m=typeof map!=='undefined'?map:null, $=id=>document.getElementById(id);
   if(!m||typeof L==='undefined'||!$('tabOto'))return;
@@ -51,7 +52,7 @@
   const active=()=>$('tabOto').getAttribute('aria-selected')==='true';
   const status=(text,level='unknown')=>{$('otoStatus').textContent=text;$('otoStatus').dataset.level=level;};
   const groups=[...new Set(cats.map(c=>c.group))], enabled=new Set(groups), toggles=new Map();
-  const layers=L.layerGroup();let radius=2000,location=null,rows=[],resultKey='',timer=null,controller=null,serial=0,focused=null,lastRequest=0;
+  const layers=L.layerGroup();let radius=500,location=null,rows=[],resultKey='',timer=null,controller=null,serial=0,focused=null,lastRequest=0;
   const cache=new Map();
   const key=()=>location?`${location.lat.toFixed(7)},${location.lon.toFixed(7)},${radius}`:'';
   const distance=(a,b)=>m.distance([a.lat,a.lon],[b.lat,b.lon]);
@@ -76,6 +77,11 @@
     if(!location||!active())return;
     const origin={...location},r=radius,k=key(),mine=++serial;
     const cached=cache.get(k);
+    const prefix=k.slice(0,k.lastIndexOf(',')+1);
+    const candidates=[...cache.entries()].filter(([id,v])=>id.startsWith(prefix)&&Date.now()-v.time<300000).map(([id,v])=>({...v,r:Number(id.slice(prefix.length))}));
+    const larger=candidates.filter(v=>v.r>=r).sort((a,b)=>a.r-b.r)[0];
+    const smaller=candidates.filter(v=>v.r<r).sort((a,b)=>b.r-a.r)[0];
+    if(!force&&larger){rows=larger.rows.map(x=>Number.isFinite(x.distance)&&x.distance<=r?x:{cat:x.cat});resultKey=k;render();return;}
     if(!force&&cached&&Date.now()-cached.time<300000){rows=cached.rows;resultKey=k;render();return;}
     const errors=[];
     for(const endpoint of endpoints){
@@ -102,9 +108,12 @@
         if(err.http===429||err.http===400||err.http===403||err.http===406)break;
       }finally{clearTimeout(timeout);if(controller===local)controller=null;}
     }
-    if(mine===serial){status('Nie udało się pobrać danych OSM. '+errors.join('; ')+'. Spróbuj mniejszego promienia lub ponów później.','bad');$('otoCsv').disabled=true;}
+    if(mine===serial){
+      if(smaller){radius=smaller.r; $('otoRadius').querySelectorAll('button').forEach(b=>{const on=Number(b.dataset.radius)===radius;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});rows=smaller.rows;resultKey=key();render();status(`Nie udało się rozszerzyć analizy do ${fmt(r)}. Przywrócono ostatni poprawny wynik dla ${fmt(radius)}. CSV dotyczy ${fmt(radius)}. (v27)`,'unknown');}
+      else {status('Nie udało się pobrać danych OSM (v27). '+errors.join('; ')+'. Spróbuj mniejszego promienia lub ponów później.','bad');$('otoCsv').disabled=true;}
+    }
   }
-  function render(){const root=$('otoResults');root.replaceChildren();let group='';for(const row of rows){const c=row.cat;if(group!==c.group){group=c.group;root.append(e('h4','oto-group',group));}const found=Number.isFinite(row.distance),card=e(found?'button':'div','oto-card');if(found)card.type='button';const dot=e('span','oto-symbol',c.symbol);dot.style.backgroundColor=c.color;const text=e('span','oto-info');text.append(e('strong','',c.label),e('small','',found?row.name:'Nie znaleziono w promieniu '+fmt(radius)));card.append(dot,text,e('strong','oto-distance',found?fmt(row.distance):'—'));if(found)card.addEventListener('click',()=>{focused=c.id;enabled.add(c.group);toggles.get(c.group).checked=true;draw();const bounds=L.latLngBounds([[location.lat,location.lon],[row.lat,row.lon]]);m.fitBounds(bounds,{padding:[40,40],maxZoom:17});});root.append(card);}status(`Znaleziono ${rows.filter(x=>Number.isFinite(x.distance)).length} z ${cats.length} kategorii. Promień: ${fmt(radius)}.`,'ok');$('otoCsv').disabled=false;draw();}
+  function render(){const root=$('otoResults');root.replaceChildren();let group='';for(const row of rows){const c=row.cat;if(group!==c.group){group=c.group;root.append(e('h4','oto-group',group));}const found=Number.isFinite(row.distance),card=e(found?'button':'div','oto-card');if(found)card.type='button';const dot=e('span','oto-symbol',c.symbol);dot.style.backgroundColor=c.color;const text=e('span','oto-info');text.append(e('strong','',c.label),e('small','',found?row.name:'Nie znaleziono w promieniu '+fmt(radius)));card.append(dot,text,e('strong','oto-distance',found?fmt(row.distance):'—'));if(found)card.addEventListener('click',()=>{focused=c.id;enabled.add(c.group);toggles.get(c.group).checked=true;draw();const bounds=L.latLngBounds([[location.lat,location.lon],[row.lat,row.lon]]);m.fitBounds(bounds,{padding:[40,40],maxZoom:17});});root.append(card);}status(`Znaleziono ${rows.filter(x=>Number.isFinite(x.distance)).length} z ${cats.length} kategorii. Promień: ${fmt(radius)}. (v27)`,'ok');$('otoCsv').disabled=false;draw();}
   function draw(){layers.clearLayers();if(!active()||!location){if(m.hasLayer(layers))m.removeLayer(layers);return;}if(!m.hasLayer(layers))layers.addTo(m);const origin=[location.lat,location.lon];if($('otoBuffer').checked)L.circle(origin,{radius,color:'#26738c',weight:1.5,dashArray:'6 5',fillOpacity:.04,interactive:false}).addTo(layers);L.circleMarker(origin,{radius:8,color:'white',weight:2,fillColor:'#b42525',fillOpacity:1,bubblingMouseEvents:false}).bindTooltip('Analizowana lokalizacja').addTo(layers);for(const row of rows){if(!Number.isFinite(row.distance)||!enabled.has(row.cat.group))continue;const c=row.cat,pt=[row.lat,row.lon],is=focused===c.id;if($('otoLines').checked)L.polyline([origin,pt],{color:c.color,weight:is?4:1.5,dashArray:'5 4',opacity:is?1:.75,interactive:false}).addTo(layers);const marker=L.circleMarker(pt,{radius:is?10:7,color:'white',weight:2,fillColor:c.color,fillOpacity:1,bubblingMouseEvents:false}).addTo(layers);const content=e('div');content.append(e('strong','',c.label),e('div','',row.name),e('div','',fmt(row.distance)+' – w linii prostej'));const link=e('a','','Obiekt w OpenStreetMap');link.href=`https://www.openstreetmap.org/${row.type}/${row.id}`;link.target='_blank';link.rel='noopener noreferrer';content.append(link);marker.bindPopup(content);if(is)marker.openPopup();}}
   $('otoCsv').addEventListener('click',()=>{if(!resultKey||resultKey!==key())return;const dec=n=>Number.isFinite(n)?String(Math.round(n*1e7)/1e7).replace('.',','):'';const cell=x=>{let s=String(x??'');if(/^\s*[=+@-]/.test(s)&&!/^[-+]?\d+(,\d+)?$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};const list=[['Kategoria','Nazwa','Odległość m','Szerokość WGS84','Długość WGS84','Typ OSM','ID OSM','Promień m','Status','Źródło'],...rows.map(r=>[r.cat.label,r.name,dec(r.distance),dec(r.lat),dec(r.lon),r.type,r.id,radius,Number.isFinite(r.distance)?(r.center?'Środek obiektu (przybliżenie)':'Punkt OSM'):'Nie znaleziono','© OpenStreetMap contributors'])];const url=URL.createObjectURL(new Blob(['\uFEFF'+list.map(a=>a.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=e('a');a.href=url;a.download='Otoczenie_OSM_'+new Date().toISOString().slice(0,10)+'.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 })();
