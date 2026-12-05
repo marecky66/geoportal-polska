@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="./rcn-clarity.css?v=1">
 <link rel="stylesheet" href="./powodzie_historyczne_wfs.css?v=2">
 <link rel="stylesheet" href="./budownictwo.css?v=19">  
+<link rel="stylesheet" href="./otoczenie.css?v=1">
 <style>
   .risk-heading {font-size:16px;font-weight:700;color:#15384d;margin:17px 0 11px;line-height:1.3}
   .risk-title {font-weight:700;color:#15384d;font-size:13px;margin:13px 0 6px}
@@ -124,6 +125,7 @@
     <button type="button" id="tabDem" role="tab" aria-controls="moduleDem" aria-selected="false">Demografia</button>
     <button type="button" id="tabRcn" role="tab" aria-controls="moduleRcn" aria-selected="false">Rzeczoznawca</button>
     <button type="button" id="tabBud" role="tab" aria-controls="moduleBud" aria-selected="false">Budownictwo</button>
+    <button type="button" id="tabOto" role="tab" aria-controls="moduleOto" aria-selected="false">Otoczenie</button>
   </div>
 
   <div id="moduleAdmin" class="module-section" role="tabpanel" aria-labelledby="tabAdmin">
@@ -187,6 +189,21 @@
     <p class="module-note">Źródło: Główny Urząd Statystyczny (GUS), <a href="https://stat.gov.pl/obszary-tematyczne/ludnosc/prognoza-ludnosci/prognoza-ludnosci-na-lata-2023-2060,11,1.html" target="_blank" rel="noopener noreferrer">„Prognoza ludności na lata 2023–2060”</a>, plik „Gminy ludność. Tablica zbiorcza”, rozszerzenie prognozy gmin do 2060 r. Wartości dla 2025 r. również pochodzą z prognozy (nie są danymi rzeczywistymi). Identyfikacja gminy: GUGiK, ULDK / PRG. Wyniki mają charakter prognostyczny, nie stanowią gwarancji przyszłej liczby ludności.</p>
   </div>
 
+
+  <div id="moduleOto" class="module-section" role="tabpanel" aria-labelledby="tabOto" hidden>
+    <div class="risk-heading">Ocena lokalizacji pod względem otoczenia</div>
+    <div class="risk-title">Promień analizy otoczenia</div>
+    <div id="otoRadius" aria-label="Promień analizy">
+      <button type="button" data-radius="500" aria-pressed="false">500 m</button>
+      <button type="button" data-radius="1000" aria-pressed="false">1 km</button>
+      <button type="button" data-radius="2000" class="active" aria-pressed="true">2 km</button>
+      <button type="button" data-radius="5000" aria-pressed="false">5 km</button>
+    </div>
+    <div id="otoStatus" class="risk-box" data-level="unknown" role="status">Wyszukaj adres, działkę lub kliknij mapę.</div>
+    <div class="oto-actions"><button type="button" id="otoRun" class="secondary">Ponów analizę</button><button type="button" id="otoCsv" class="secondary" disabled>Generuj CSV</button></div>
+    <div id="otoResults"></div>
+    <p class="module-note">Źródło: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors (ODbL)</a>, Overpass API. Odległości w linii prostej do punktu OSM lub środka prostokąta ograniczającego obiekt powierzchniowy. Nie są to odległości do wejścia ani droga dojścia. Brak wyniku nie oznacza braku obiektu w terenie. Dane mogą być niekompletne. Wybrana lokalizacja jest przesyłana do publicznego API.</p>
+  </div>
 
   <div id="moduleBud" class="module-section" role="tabpanel" aria-labelledby="tabBud" hidden>
     <div class="risk-box bud-placeholder">BDOT10k – w budowie</div>
@@ -271,6 +288,14 @@
       <p class="module-note">Warstwy transakcji widoczne po zbliżeniu do skali ok. 1:2000. Kliknij obiekt na mapie, aby spróbować odczytać jego dane.</p>
     </div>
 
+    <div id="rightLayersOto" class="map-tools-layergroup" hidden>
+      <div class="map-tools-group-title">Otoczenie — infrastruktura (OSM)</div>
+      <label class="map-tools-check"><input type="checkbox" id="otoBuffer" checked> Bufor analizy</label>
+      <label class="map-tools-check"><input type="checkbox" id="otoLines" checked> Linie odległości</label>
+      <div id="otoGroups"></div>
+      <p class="module-note">Przełączniki dotyczą wizualizacji, nie listy wyników.</p>
+    </div>
+
     <div class="map-tools-title">Przybliżenie mapy</div>
     <div class="map-tools-zoom">
       <button type="button" id="mapZoomIn" aria-label="Przybliż mapę">＋</button>
@@ -297,10 +322,11 @@
 <script src="rcn_wms.js?v=4"></script>
 <script src="https://cdn.jsdelivr.net/npm/proj4@2.12.1/dist/proj4.js"></script>
 <script src="avm_pdf.js?v=1"></script>
-<script src="rcn_wfs.js?v=19"></script>
+<script src="rcn_wfs.js?v=20"></script>
 <script src="rcn-map-scale.js?v=1"></script>
 <script src="granice_wms.js?v=1"></script>
 <script src="powodzie_historyczne_wfs.js?v=2"></script>
 <script src="budownictwo.js?v=19"></script> 
+<script src="otoczenie.js?v=1"></script>
 </body>
 </html>
