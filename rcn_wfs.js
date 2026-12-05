@@ -347,9 +347,9 @@ if (city && street && building) {
     ++avmGeneration;
     avmOutput.replaceChildren();clearAvmLayers();avmBtn.disabled=false;
   }
-  function avmSetLocation(lat,lon){
+  function avmSetLocation(lat,lon,label=""){
     if(!Number.isFinite(lat)||!Number.isFinite(lon))return;
-    avmLocation={lat,lon};clearAvmOutput();
+    avmLocation={lat,lon,label};clearAvmOutput();
     avmMessage.textContent='Lokalizacja wybrana: '+lat.toFixed(5)+', '+lon.toFixed(5)+'. Podaj powierzchnię i kliknij Oblicz.';
   }
   function cutoff24Months(){
@@ -491,6 +491,17 @@ if (city && street && building) {
     const tableWrap=elt('div','drk-avm-table-wrap');tableWrap.append(table);details.append(tableWrap);
     if(conf.fallback)details.append(elt('p','rcn-detail-note','* Cena jednostkowa obliczona z ceny całego aktu, nie z ceny samego lokalu.'));
     avmOutput.append(details);
+    const [reportX,reportY]=avmLocationPoints(avmLocation.lat,avmLocation.lon);
+    const reportData={subjectArea,windowDates:{...windowDates},searchRadius,incomplete,price,estimated,conf:{...conf},maxDist,
+      center:{x:reportX,y:reportY},location:{...avmLocation},locationLabel:avmLocation.label||'',
+      created:new Date().toLocaleDateString('pl-PL'),filename:'AVM_'+(avmLocation.label||`${avmLocation.lat.toFixed(5)}_${avmLocation.lon.toFixed(5)}`).replace(/[^\p{L}\p{N}._-]+/gu,'_').slice(0,100)+'_'+new Date().toLocaleDateString('sv-SE'),
+      rows:displayRows.map(r=>({address:findAddress(r.props?.LOK_ADRES,r),date:r.date,area:r.area,unit:r.unit,weight:r.weight,distance:r.distance,priceBasis:r.priceBasis,x:r.point2180.x,y:r.point2180.y})),
+      quality:{median:quality.median,low:quality.low,high:quality.high,rejected:quality.rejected.map(r=>({date:r.date,unit:r.unit,reason:r.qualityReason}))}};
+    const pdfBtn=elt('button','secondary','Generuj raport PDF');pdfBtn.type='button';
+    pdfBtn.style.cssText='display:block;width:100%;margin:14px 0 6px;padding:10px;font-weight:700;cursor:pointer;';
+    const pdfStatus=elt('p','rcn-detail-note');pdfStatus.setAttribute('role','status');
+    pdfBtn.addEventListener('click',()=>{try{if(!window.drkAvmPdf)throw Error('Nie załadowano avm_pdf.js');window.drkAvmPdf.open(reportData);pdfStatus.textContent='';}catch(e){pdfStatus.textContent='Nie można otworzyć raportu: '+e.message;}});
+    avmOutput.append(pdfBtn,pdfStatus);
     clearAvmLayers();
     avmLayer=L.layerGroup();
     rows.forEach(r=>{
@@ -582,10 +593,10 @@ if (city && street && building) {
     updateBuffer();syncAvmLayers();
     if(rcnActive())ensureRcnLocation();
   }
-  function selectLocation(lat,lon){
+  function selectLocation(lat,lon,label=""){
     if(!Number.isFinite(lat)||!Number.isFinite(lon))return;
     currentLocation={lat,lon};
-    avmSetLocation(lat,lon);
+    avmSetLocation(lat,lon,label);
     if(rcnActive())search(lat,lon);
     else {reset();updateBuffer();}
   }
