@@ -27,7 +27,26 @@
   ].map(([id,label,group,color,symbol,filters])=>({id,label,group,color,symbol,filters}));
   // The same selectors are used for querying and local classification.
   function matches(tags,filter){return [...filter.matchAll(/\[([^!=~\]]+)(!=|=|~)([^\]]+)\]/g)].every(([,key,op,value])=>{const v=tags[key];value=value.replace(/^"|"$/g,'');return op==='='?v===value:op==='!='?v!==value:typeof v==='string'&&new RegExp(value).test(v);});}
-  function query(lat,lon,r){return '[out:json][timeout:25];(\n'+cats.flatMap(c=>c.filters.map(f=>`nwr${f}(around:${r},${lat},${lon});`)).join('\n')+'\n);out center;';}
+  function query(lat,lon,r){
+    const dy=r/110500, dx=r/(110500*Math.max(0.01,Math.cos(lat*Math.PI/180)));
+    const bbox=[lat-dy,lon-dx,lat+dy,lon+dx].map(x=>x.toFixed(7)).join(',');
+    const filters=[...new Set(cats.flatMap(c=>c.filters))];
+    return '[out:json][timeout:30][bbox:'+bbox+'];(\n'+filters.map(f=>`nwr${f};`).join('\n')+'\n);out body center qt;';
+  }
+  function decodeResponse(raw){
+    raw=raw.trim().replace(/^\uFEFF/,'');
+    if(raw.startsWith('{'))return JSON.parse(raw);
+    if(!raw.startsWith('<'))throw Error('Nieznany format odpowiedzi');
+    const xml=new DOMParser().parseFromString(raw,'application/xml');
+    const remark=xml.querySelector('remark, error, parsererror');
+    if(remark)throw Error(remark.textContent.trim().slice(0,250));
+    if(xml.documentElement.localName!=='osm')throw Error('Odpowiedź XML/HTML nie jest zbiorem OSM: '+xml.documentElement.textContent.trim().slice(0,180));
+    const coord=(el,key)=>el?.hasAttribute(key)?Number(el.getAttribute(key)):undefined;
+    return {elements:[...xml.documentElement.children].filter(n=>['node','way','relation'].includes(n.localName)).map(n=>{
+      const center=n.querySelector('center');
+      return {type:n.localName,id:Number(n.getAttribute('id')),lat:coord(n,'lat'),lon:coord(n,'lon'),center:center?{lat:coord(center,'lat'),lon:coord(center,'lon')}:undefined,tags:Object.fromEntries([...n.querySelectorAll('tag')].map(t=>[t.getAttribute('k'),t.getAttribute('v')]))};
+    })};
+  }
   const e=(tag,cls,text)=>{const a=document.createElement(tag);if(cls)a.className=cls;if(text!==undefined)a.textContent=text;return a;};
   const active=()=>$('tabOto').getAttribute('aria-selected')==='true';
   const status=(text,level='unknown')=>{$('otoStatus').textContent=text;$('otoStatus').dataset.level=level;};
@@ -62,14 +81,15 @@
     for(const endpoint of endpoints){
       if(mine!==serial||!active()||key()!==k)return;
       const local=new AbortController();controller=local;
-      const timeout=setTimeout(()=>local.abort(),40000);
+      const timeout=setTimeout(()=>local.abort(),55000);
       lastRequest=Date.now();
       const host=new URL(endpoint).hostname;
       status('Pobieranie OSM: '+host+'…');
       try{
         const res=await fetch(endpoint,{method:'POST',body:new URLSearchParams({data:query(origin.lat,origin.lon,r)}),signal:local.signal});
-        if(!res.ok){const err=Error('HTTP '+res.status);err.http=res.status;throw err;}
-        const data=await res.json();
+        if(!res.ok){const body=await res.text();console.warn('Overpass HTTP',res.status,body.slice(0,1500));const err=Error('HTTP '+res.status);err.http=res.status;throw err;}
+        const raw=await res.text();
+        const data=decodeResponse(raw);
         if(!Array.isArray(data.elements)||data.remark)throw Error('Niepełna odpowiedź Overpass API');
         if(mine!==serial||!active()||key()!==k)return;
         rows=classify(data,origin,r);resultKey=k;
