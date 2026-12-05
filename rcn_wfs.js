@@ -289,7 +289,7 @@ if (city && street && building) {
       interactive: false
     }).addTo(mapInstance);
   }
-  ['tabAdmin','tabEsg','tabDem','tabRcn','tabBud'].forEach(id => {
+  ['tabAdmin','tabEsg','tabDem','tabRcn','tabBud','tabOto'].forEach(id => {
     document.getElementById(id)?.addEventListener('click', () => setTimeout(()=>{
       updateBuffer(); syncAvmLayers();
       if(rcnActive()) ensureRcnLocation();
