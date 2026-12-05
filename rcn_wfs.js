@@ -13,6 +13,8 @@
   const ENDPOINT = 'https://mapy.geoportal.gov.pl/wss/service/rcn';
   const PAGE_SIZE = 100, MAX_RECORDS = 1000;
   let generation = 0, allRecords = [], selected = 'mieszkalna';
+  const ground = () => ['zabudowane','niezabudowane'].includes(selected);
+  let period='24'; let csvButton;
   let skippedGeometry = 0, diagnostic = null, bboxFallback = false;
   let truncated = false, lastLocation = null, radius = 30, running = false;
   const fmt = (n,d=0) => Number(n).toLocaleString('pl-PL',{useGrouping:true,minimumFractionDigits:d,maximumFractionDigits:d}).replace(/[\u202f\u00a0]/g,'\u00a0');
@@ -53,10 +55,10 @@ const getKind = r => {
   const control = elt('div','rcn-radius-control');
   const lbl = elt('label','rcn-radius-label','Promień wyszukiwania RCN');
   lbl.htmlFor='rcnRadius';
-  const slider = elt('input'); slider.type='range';slider.id='rcnRadius';slider.min='0';slider.max='300';slider.step='5';slider.value=String(radius);
+  const slider = elt('input'); slider.type='range';slider.id='rcnRadius';slider.min='0';slider.max='1000';slider.step='5';slider.value=String(radius);
   const sliderValue=elt('strong','rcn-radius-value',radius+' m');
   const sliderRow=elt('div','rcn-radius-line'); sliderRow.append(slider,sliderValue);
-  const endLabels=elt('div','rcn-radius-ends');endLabels.append(elt('span','','0 m'),elt('span','','300 m'));
+  const endLabels=elt('div','rcn-radius-ends');endLabels.append(elt('span','','0 m'),elt('span','','1000 m'));
   control.append(lbl,sliderRow,endLabels);
   // Slajder pomiedzy tytulem a "Identyfikacja transakcji RCN".
   const section = document.getElementById('moduleRcn');
@@ -105,7 +107,7 @@ if (city && street && building) {
   function titleFor(r,i){return (getKind(r)==='mieszkalna'?'Lokal mieszkalny':r.funkcja?'Lokal '+r.funkcja:'Lokal')+' #'+(i+1);}
   function selectRecords() {
   return allRecords
-    .filter(r => getKind(r) === selected)
+    .filter(r => (ground() ? r.kind===selected : getKind(r) === selected) && inPeriod(r.date))
     .sort((a, b) =>
       b.date.localeCompare(a.date) ||
       String(a.key).localeCompare(String(b.key))
@@ -129,12 +131,12 @@ if (city && street && building) {
     if (records.length <= 1) return;
     const parking = selected === 'postojowe';
     const valid = records.filter(r =>
-      ['2025', '2026'].includes(r.date.slice(0, 4)) &&
+      inPeriod(r.date) &&
       (parking ? r.effectivePrice !== null : r.unit !== null)
     );
     const label = parking ? 'Ceny całkowite' : 'Ceny jednostkowe';
     stats.append(
-      elt('div','rcn-stats-title',`${label} — transakcje 2025–2026`),
+      elt('div','rcn-stats-title',`${label} — wybrany okres`),
       elt('p','rcn-stats-sub',`Statystyka dotyczy wybranego filtra i otoczenia punktu dla ${valid.length} rekordów.`)
     );
     if (!valid.length) {
@@ -157,7 +159,7 @@ if (city && street && building) {
     stats.hidden = false;
   }
   function render(){
-    results.replaceChildren();const chosen=selectRecords();renderStats(chosen);
+    results.replaceChildren();const chosen=selectRecords(); if(csvButton)csvButton.disabled=running||!chosen.length; if(ground()){renderGround(chosen);return;} renderStats(chosen);
     results.append(elt('div','rcn-list-head',`RCN WFS: ${chosen.length} z ${allRecords.length} pobranych rekordów`));
     results.append(elt('p','rcn-detail-note',`Wyniki z otoczenia punktu (promień ${radius} m), niekoniecznie z jednego budynku.`));
     if(bboxFallback)results.append(elt('p','rcn-detail-note', 'UWAGA: wyświetlono dane z prostokąta BBOX, nie potwierdzono przynależności do koła. Statystyki wyłączono.'));
@@ -186,10 +188,10 @@ if (city && street && building) {
     }
   }
   function setupFilters(){let bar=document.getElementById('rcnWfsFilters');if(bar)return;bar=elt('div','rcn-wfs-filters');bar.id='rcnWfsFilters';for(const [v,title] of [
-  ['mieszkalna','Mieszkalne'],
+  ['mieszkalna','Lokale mieszkalne'],
   ['postojowe','Miejsca postojowe'],
-  ['pozostale','Pozostałe']
-]){const btn=elt('button','',title);btn.type='button';btn.dataset.filter=v;btn.addEventListener('click',()=>{selected=v;updateFilter();render();});bar.append(btn);}results.parentElement.insertBefore(bar,results);updateFilter();}
+  ['pozostale','Lokale pozostałe'],['zabudowane','Nieruchomości zabudowane'],['niezabudowane','Nieruchomości niezabudowane']
+]){const btn=elt('button','',title);btn.type='button';btn.dataset.filter=v;btn.addEventListener('click',()=>{const was=ground();selected=v;updateFilter(); if(lastLocation&&(was!==ground()||ground()))search(lastLocation.lat,lastLocation.lon);else render();});bar.append(btn);}bar.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px';results.parentElement.insertBefore(bar,results); const periodLabel=elt('label','','Okres analizy'); const periodSelect=elt('select');periodSelect.id='rcnPeriod';periodLabel.htmlFor=periodSelect.id;for(const [v,t] of [['12','12 miesięcy'],['24','24 miesiące'],['36','36 miesięcy'],['all','Wszystkie']]){const o=elt('option','',t);o.value=v;periodSelect.append(o);}periodSelect.value=period;periodSelect.addEventListener('change',()=>{period=periodSelect.value;if(!running)render();}); csvButton=elt('button','secondary','Generuj CSV');csvButton.type='button';csvButton.disabled=true;csvButton.addEventListener('click',exportCsv);bar.after(periodLabel,periodSelect,csvButton);updateFilter();}
   function updateFilter(){document.querySelectorAll('#rcnWfsFilters button').forEach(b=>{const active=b.dataset.filter===selected;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});}
   function parseXml(xml){
     if(xml.getElementsByTagName('parsererror').length)throw Error('Nieprawidłowy XML WFS');
@@ -210,10 +212,11 @@ if (city && street && building) {
   function makeFilter(lat,lon,searchRadius=radius){const [x,y]=proj4('EPSG:4326','EPSG:2180',[lon,lat]);if(!Number.isFinite(x)||!Number.isFinite(y))throw Error('Błąd transformacji do EPSG:2180');const r=Math.max(0.5,searchRadius);return `<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:gml="http://www.opengis.net/gml/3.2"><fes:BBOX><fes:ValueReference>geom</fes:ValueReference><gml:Envelope srsName="EPSG:2180"><gml:lowerCorner>${y-r} ${x-r}</gml:lowerCorner><gml:upperCorner>${y+r} ${x+r}</gml:upperCorner></gml:Envelope></fes:BBOX></fes:Filter>`;}
   async function search(lat,lon){
     if(!Number.isFinite(lat)||!Number.isFinite(lon))return;
+    if(ground())return searchGround(lat,lon);
     const mine=++generation;
     lastLocation={lat,lon};allRecords=[];truncated=false;skippedGeometry=0;
     bboxFallback=false;diagnostic=null;running=true;updateBuffer();
-    stats.hidden=true;setStatus('Pobieranie rekordów RCN…');results.textContent='Trwa pobieranie…';
+    stats.hidden=true;if(csvButton)csvButton.disabled=true;setStatus('Pobieranie rekordów RCN…');results.textContent='Trwa pobieranie…';
     try {
       const filter=makeFilter(lat,lon),seen=new Set();
       let complete=false;
@@ -231,7 +234,7 @@ if (city && street && building) {
           bboxRecords.push(r);
           if(!r.point2180){counts.missingGeometry++;continue;}
           const dx=r.point2180.x-cx,dy=r.point2180.y-cy;
-          const dist=Math.hypot(dx,dy);
+          const dist=Math.hypot(dx,dy);r.distance=dist;
           if(sample.length<5)sample.push({key:r.key,x:r.point2180.x,y:r.point2180.y,distance_m:Math.round(dist)});
           if(dist<=Math.max(0.5,radius)){allRecords.push(r);counts.inside++;}
           else counts.outside++;
@@ -266,7 +269,7 @@ if (city && street && building) {
     }
   }
 
-  function reset(){++generation;allRecords=[];lastLocation=null;truncated=false;skippedGeometry=0;bboxFallback=false;diagnostic=null;running=false;updateBuffer();selected='mieszkalna';updateFilter();stats.hidden=true;results.textContent='Nie wybrano lokalizacji.';setStatus('Wyszukaj adres, działkę lub kliknij mapę w module Rzeczoznawca.');}
+  function reset(){if(csvButton)csvButton.disabled=true;++generation;allRecords=[];lastLocation=null;truncated=false;skippedGeometry=0;bboxFallback=false;diagnostic=null;running=false;updateBuffer();selected='mieszkalna';updateFilter();stats.hidden=true;results.textContent='Nie wybrano lokalizacji.';setStatus('Wyszukaj adres, działkę lub kliknij mapę w module Rzeczoznawca.');}
   // Półprzezroczysty, rzeczywisty bufor pomiarowy w Leaflet.
   // WFS używa BBOX tylko do pobrania kandydatów, powyżej stosujemy filtr kołowy.
   const bufferPane = 'rcnBufferPane';
@@ -292,7 +295,7 @@ if (city && street && building) {
       if(rcnActive()) ensureRcnLocation();
     },0));
   });
-  slider.addEventListener('input',()=>{radius=Number(slider.value);sliderValue.textContent=radius+' m';updateBuffer();});
+  slider.addEventListener('input',()=>{if(csvButton)csvButton.disabled=true;radius=Number(slider.value);sliderValue.textContent=radius+' m';updateBuffer();});
   slider.addEventListener('change',()=>{if(lastLocation)search(lastLocation.lat,lastLocation.lon);});
 
 
@@ -603,6 +606,31 @@ if (city && street && building) {
   avmBtn.addEventListener('click',runAvm);
   tabAvm.addEventListener('click',()=>setSubmode('avm'));
   tabRcn.addEventListener('click',()=>setSubmode('rcn'));
+  function inPeriod(date){if(period==='all')return true;if(!date)return false;const now=new Date(), cutoff=new Date(now.getFullYear(),now.getMonth()-Number(period),1);cutoff.setDate(Math.min(now.getDate(),new Date(cutoff.getFullYear(),cutoff.getMonth()+1,0).getDate()));const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;return date>=iso(cutoff)&&date<=iso(now);}
+  const txKey=p=>p.TRAN_LOKALNY_ID_IIP?[p.TERYT,p.TRAN_PRZESTRZEN_NAZW,p.TRAN_LOKALNY_ID_IIP].join('|'):null;
+  function polygonInfo(obj,cx,cy){
+    const geom=[...obj.children].find(n=>n.localName==='GEOMETRIA');if(!geom)return null;
+    const nodes=[...geom.getElementsByTagName('*')];let dist=Infinity,area=0,representative=null,valid=0;
+    for(const poly of nodes.filter(n=>n.localName==='Polygon')){
+      const rings=[];for(const ring of [...poly.getElementsByTagName('*')].filter(n=>n.localName==='LinearRing')){
+        const pos=[...ring.getElementsByTagName('*')].find(n=>n.localName==='posList');if(!pos)continue;
+        const a=pos.textContent.trim().split(/\s+/).map(Number);if(a.length<8||a.length%2||!a.every(Number.isFinite)||Number(pos.getAttribute('srsDimension')||2)!==2)continue;
+        const r=[];for(let i=0;i<a.length;i+=2)r.push([a[i+1],a[i]]);rings.push(r);
+      }if(!rings.length)continue;valid++;let inside=false;
+      rings.forEach((r,j)=>{let hit=false,ar=0;for(let i=0,k=r.length-1;i<r.length;k=i++){
+        const [x,y]=r[i],[u,v]=r[k];if((y>cy)!==(v>cy)&&cx<(u-x)*(cy-y)/(v-y)+x)hit=!hit;
+        const dx=u-x,dy=v-y,t=Math.max(0,Math.min(1,((cx-x)*dx+(cy-y)*dy)/(dx*dx+dy*dy||1)));const dd=Math.hypot(cx-x-t*dx,cy-y-t*dy);if(dd<dist){dist=dd;representative={x:x+t*dx,y:y+t*dy};}ar+=x*v-u*y;
+      }area+=(j===0?1:-1)*Math.abs(ar)/2;if(j===0)inside=hit;else if(hit)inside=false;});if(inside){dist=0;representative={x:cx,y:cy};}
+    }return valid?{distance:dist,geomArea:area,point2180:representative}:null;
+  }
+  async function groundPage(type,filter,offset,cx,cy){const q=new URLSearchParams({SERVICE:'WFS',VERSION:'2.0.0',REQUEST:'GetFeature',TYPENAMES:'ms:'+type,COUNT:String(PAGE_SIZE),STARTINDEX:String(offset),FILTER:filter});const response=await fetch(ENDPOINT+'?'+q);if(!response.ok)throw Error(type+' HTTP '+response.status);const xml=new DOMParser().parseFromString(await response.text(),'application/xml');if(xml.getElementsByTagName('parsererror').length||xml.documentElement.localName==='ExceptionReport')throw Error(type+': niepoprawna odpowiedź WFS');return [...xml.getElementsByTagName('*')].filter(n=>n.localName==='member'||n.localName==='featureMember').map(m=>{const o=m.firstElementChild,p={};for(const c of o.children)if(c.localName!=='GEOMETRIA'&&c.localName!=='boundedBy')p[c.localName]=c.textContent.trim();return {props:p,type,key:o.getAttribute('gml:id')||type+':'+p.gid,...polygonInfo(o,cx,cy)};});}
+  async function searchGround(lat,lon){const mine=++generation;lastLocation={lat,lon};allRecords=[];running=true;truncated=false;bboxFallback=false;skippedGeometry=0;stats.hidden=true;csvButton.disabled=true;updateBuffer();setStatus('Pobieranie działek i budynków RCN…');results.textContent='Trwa pobieranie…';try{const [cx,cy]=proj4('EPSG:4326','EPSG:2180',[lon,lat]);const filter=makeFilter(lat,lon),raw=[];const seen=new Set();for(const type of ['dzialki','budynki']){let complete=false;for(let offset=0;offset<MAX_RECORDS;offset+=PAGE_SIZE){const page=await groundPage(type,filter,offset,cx,cy);if(mine!==generation)return;for(const r of page){if(seen.has(r.key))continue;seen.add(r.key);if(!Number.isFinite(r.distance)){skippedGeometry++;continue;}if(r.distance<=radius+1e-6)raw.push(r);}if(page.length<PAGE_SIZE){complete=true;break;}}if(!complete)truncated=true;}if(mine!==generation)return;allRecords=groupGround(raw);running=false;setStatus(`Pobrano ${raw.length} obiektów, ${allRecords.length} grup transakcyjnych gruntów${truncated?' — limit WFS, wyniki niepełne':''}.`);render();}catch(e){if(mine!==generation)return;running=false;allRecords=[];setStatus('Błąd RCN: '+e.message);results.textContent='Nie udało się pobrać danych gruntowych.';}}
+  function groupGround(raw){const groups=new Map();for(const r of raw){const p=r.props;const kind=p.NIER_RODZAJ==='nieruchomoscGruntowaZabudowana'?'zabudowane':p.NIER_RODZAJ==='nieruchomoscGruntowaNiezabudowana'?'niezabudowane':null;if(!kind)continue;const key=(txKey(p)||r.key)+'|'+kind;if(!groups.has(key))groups.set(key,{key,kind,items:[]});groups.get(key).items.push(r);}
+    return [...groups.values()].map(g=>{const items=g.items,p=items[0].props,plots=items.filter(r=>r.type==='dzialki'),buildings=items.filter(r=>r.type==='budynki');const unique=(arr,field)=>[...new Set(arr.map(r=>r.props[field]).filter(Boolean))];const one=field=>{const a=unique(items,field);return a.length===1?numeric(a[0]):null;};const full=items.every(r=>['1/1','1'].includes(r.props.NIER_UDZIAL));const price=one('NIER_CENA_BRUTTO');const land=one('NIER_POW_GRUNTU');const parcelSum=plots.reduce((a,r)=>a+(numeric(r.props.DZI_POW_EWID)||0),0);const areaOK=plots.length>0&&plots.every(r=>{const v=numeric(r.props.DZI_POW_EWID);return v&&r.geomArea>0&&v/r.geomArea>=0.5&&v/r.geomArea<=2;})&&land!==null&&Math.abs(parcelSum-land)<=Math.max(1,land*0.02);const closest=items.reduce((a,b)=>a.distance<=b.distance?a:b);const barea=buildings.length&&buildings.every(r=>numeric(r.props.BUD_POW_UZYT))?buildings.reduce((a,r)=>a+numeric(r.props.BUD_POW_UZYT),0):null;return {...g,props:p,date:dateISO(p.DOK_DATA),distance:closest.distance,point2180:closest.point2180,price,land,areaOK,full,barea,unit:g.kind==='niezabudowane'&&full&&areaOK&&price!==null&&unique(items,'NIER_CENA_BRUTTO').length===1?price/land:null,addresses:[...new Set(items.map(r=>r.props.DZI_ADRES||r.props.BUD_ADRES).filter(Boolean))],plots,buildings};});}
+  function renderGround(chosen){stats.replaceChildren();stats.hidden=true;results.append(elt('p','rcn-detail-note',`${chosen.length} grup transakcyjnych. Tylko obiekty przecinające bufor. Grupa może obejmować inne obiekty poza buforem; nie jest potwierdzeniem jednej nieruchomości.`));if(truncated)results.append(elt('p','rcn-detail-note','Limit WFS — niepełne wyniki; statystyki wyłączone.'));if(skippedGeometry)results.append(elt('p','rcn-detail-note',`Pominięto ${skippedGeometry} obiektów bez obsługiwanej geometrii.`));if(!truncated){const vals=chosen.filter(r=>r.full&&r.areaOK&&r.price!==null).map(r=>selected==='niezabudowane'?r.unit:r.price).filter(Number.isFinite).sort((a,b)=>a-b);if(vals.length){const n=vals.length;stats.append(elt('div','rcn-stats-title',`Statystyki poglądowe (${n} grup)`));const grid=elt('div','rcn-stats-grid');for(const [k,v] of [['Średnia',vals.reduce((a,b)=>a+b,0)/n],['Mediana',(vals[Math.floor((n-1)/2)]+vals[Math.floor(n/2)])/2],['Minimum',vals[0]],['Maksimum',vals[n-1]]]){const cell=elt('div','rcn-stat');cell.append(elt('small','',k),elt('strong','',fmt(v,0)+(selected==='niezabudowane'?' zł/m²':' zł')));grid.append(cell);}stats.append(grid);stats.hidden=false;}}
+    chosen.forEach((r,i)=>{const d=elt('details','rcn-list-item'),sum=elt('summary');sum.append(elt('div','rcn-list-title',`${r.kind==='zabudowane'?'Nieruchomość zabudowana':'Nieruchomość niezabudowana'} #${i+1}`),elt('div','rcn-list-address',r.addresses.map(a=>findAddress(a)).join(' / ')||'Adres nieudostępniony'));const grid=elt('div','rcn-list-grid');for(const [k,v] of [['Data',r.date],['Cena nieruchomości (RCN)',fmtPrice(r.price)],['Pow. gruntu (źródłowa)',r.land===null?'—':fmt(r.land,4)+(r.areaOK?' m²':' — jednostka do weryfikacji')],['Cena za m² gruntu',r.unit===null?'—':fmt(r.unit,2)+' zł/m²'],['Pow. budynków w buforze',r.barea===null?'—':fmt(r.barea,2)+' m²'],['Odległość',fmt(r.distance,0)+' m']]){const c=elt('div','rcn-list-cell');c.append(elt('small','',k),elt('strong','',v||'—'));grid.append(c);}sum.append(grid);d.append(sum);const detail=elt('div','rcn-detail');if(!r.full)addPair(detail,'Uwaga','Udział częściowy lub brak danych');for(const [key,label] of [['NIER_PRAWO','Prawo'],['NIER_UDZIAL','Udział'],['TRAN_RODZAJ_TRANS','Rodzaj transakcji'],['TRAN_RODZAJ_RYNKU','Rynek'],['TRAN_SPRZEDAJACY','Sprzedający'],['TRAN_KUPUJACY','Kupujący'],['TRAN_CENA_BRUTTO','Cena aktu (źródłowa)'],['NIER_OPIS','Opis'],['TRAN_LOKALNY_ID_IIP','Id transakcji']])addPair(detail,label,r.props[key]);for(const item of r.items){detail.append(elt('p','rcn-detail-title',item.type==='dzialki'?'Działka':'Budynek'));for(const [key,label] of item.type==='dzialki'?[['DZI_ID_DZIALKI','Id działki'],['DZI_POW_EWID','Pow. ewid. (źródłowa)'],['DZI_PRZEZN_WMPZP','MPZP'],['DZI_SPOSOB_UZYT','Użytkowanie'],['DZI_CENA_BRUTTO','Cena działki'],['DZI_INFO','Informacje']]:[['BUD_ID_BUDYNKU','Id budynku'],['BUD_RODZAJ','Rodzaj budynku'],['BUD_POW_UZYT','Pow. użytkowa'],['BUD_CENA_BRUTTO','Cena budynku'],['BUD_INFO','Informacje']])addPair(detail,label,item.props[key]);}d.append(detail);results.append(d);});}
+  function exportCsv(){const rows=selectRecords();if(running||!rows.length)return;const cols=['Kategoria','Data transakcji','Adres','ID transakcji','ID obiektu','Cena nieruchomości lub lokalu','Cena aktu','Podstawa ceny','Powierzchnia źródłowa','Powierzchnia zweryfikowana m2','Cena jednostkowa','Udział','Prawo','Rynek','Rodzaj transakcji','Sprzedający','Kupujący','MPZP','Użytkowanie','Rodzaj budynku','Pow. budynku m2','Cena działki','Cena budynku','Odległość m','X EPSG2180','Y EPSG2180','Długość WGS84','Szerokość WGS84','Status danych'];const dec=n=>Number.isFinite(n)?String(Math.round(n*1e8)/1e8).replace('.',','):'';const cell=x=>{let v=String(x??'');if(/^[\s]*[=+@-]/.test(v)&&!/^[-+]?\d+(,\d+)?$/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';};const body=rows.map(r=>{const p=r.props, is=ground(),xy=r.point2180,ll=xy?proj4('EPSG:2180','EPSG:4326',[xy.x,xy.y]):[];const joined=k=>is?[...new Set(r.items.map(a=>a.props[k]).filter(Boolean))].join(' | '):p[k];return [selected,r.date,is?r.addresses.map(a=>findAddress(a)).join(' | '):findAddress(p.LOK_ADRES,r),p.TRAN_LOKALNY_ID_IIP,is?[joined('DZI_ID_DZIALKI'),joined('BUD_ID_BUDYNKU')].filter(Boolean).join(' | '):r.identyfikator,dec(is?r.price:r.effectivePrice),p.TRAN_CENA_BRUTTO?.replace('.',','),is?'NIER_CENA_BRUTTO':r.priceBasis,dec(is?r.land:r.area),dec(is?(r.areaOK?r.land:null):r.area),dec(r.unit),p.NIER_UDZIAL,p.NIER_PRAWO,p.TRAN_RODZAJ_RYNKU,p.TRAN_RODZAJ_TRANS,p.TRAN_SPRZEDAJACY,p.TRAN_KUPUJACY,joined('DZI_PRZEZN_WMPZP'),joined('DZI_SPOSOB_UZYT'),joined('BUD_RODZAJ'),dec(r.barea),joined('DZI_CENA_BRUTTO'),joined('BUD_CENA_BRUTTO'),dec(r.distance),dec(xy?.x),dec(xy?.y),dec(ll[0]),dec(ll[1]),[truncated?'Limit WFS':'',bboxFallback?'BBOX poglądowy':'',is&&!r.areaOK?'Powierzchnia do weryfikacji':'',is&&!r.full?'Udział do weryfikacji':'',is?'Grupa obiektów w buforze; kompletność nieruchomości niepotwierdzona':''].filter(Boolean).join('; ')];});const csv='\uFEFF'+[cols,...body].map(r=>r.map(cell).join(';')).join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=elt('a');a.href=url;a.download=`RCN_${selected}_${new Date().toISOString().slice(0,10)}.csv`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+
   setupFilters();
   clear.addEventListener('click',reset);
   document.getElementById('resetBtn')?.addEventListener('click',()=>{
