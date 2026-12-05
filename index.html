@@ -134,19 +134,18 @@
     <div class="risk-title">Podtopienia — ocena WMS</div>
     <div id="pigShort" class="risk-box" data-level="unknown">NIE SPRAWDZONO</div>
     <div id="floodingResult" hidden></div>
-    <div class="risk-title">Powódź Q10% — ocena WMS</div>
+    <div class="risk-title">Powódź Q10% — 1 raz na 10 lat</div>
     <div id="q10Short" class="risk-box" data-level="unknown">NIE SPRAWDZONO</div>
     <div id="powodz10Result" hidden></div>
-    <div class="risk-title">Powódź Q1% — ocena WMS</div>
+    <div class="risk-title">Powódź Q1% — 1 raz na 100 lat</div>
     <div id="q1Short" class="risk-box" data-level="unknown">NIE SPRAWDZONO</div>
     <div id="powodz100Result" hidden></div>
-    <div class="risk-title">Powódź Q0,2% — ocena WMS</div>
+    <div class="risk-title">Powódź Q0,2% — 1 raz na 500 lat</div>
     <div id="q02Short" class="risk-box" data-level="unknown">NIE SPRAWDZONO</div>
     <div id="powodz500Result" hidden></div>
     <div class="risk-title">Silne wiatry — ocena na poziomie powiatu</div>
     <div id="windResult" class="risk-box" data-level="unknown">NIE SPRAWDZONO</div>
-    <p class="module-note">„NIE WYKRYTO” w GetFeatureInfo nie jest potwierdzeniem braku zagrożenia. Wyniki mają charakter poglądowy.</p>
-  </div>
+      </div>
   <div id="moduleDem" class="module-section" role="tabpanel" aria-labelledby="tabDem" hidden>
     <div class="risk-heading">Ocena lokalizacji pod względem demograficznym</div>
     <div id="demStatus" class="risk-box" data-level="unknown">Wyszukaj adres lub działkę, aby wyświetlić prognozę dla gminy.</div>
@@ -237,8 +236,8 @@
 
     <div id="rightLayersAdmin" class="map-tools-layergroup">
       <div class="map-tools-group-title">Administracyjne</div>
-      <label class="map-tools-check"><input type="checkbox" id="layerToggle"> Bufory 30 km od dużych miast</label>
-      <label class="map-tools-check"><input type="checkbox" id="citiesToggle"> Miasta wojewódzkie (obecna warstwa)</label>
+      <label class="map-tools-check"><input type="checkbox" id="layerToggle"> Strefy 30 km od granic dużych miast</label>
+      <label class="map-tools-check"><input type="checkbox" id="citiesToggle"> Miasta wojewódzkie</label>
       <label class="map-tools-check"><input type="checkbox" id="fuaToggle"> FUA — obszary miejskie GUS 2024</label>
     </div>
 
@@ -256,7 +255,7 @@
       <label class="map-tools-check"><input type="checkbox" id="rcnPlotsToggle"> RCN — działki</label>
       <label class="map-tools-check"><input type="checkbox" id="rcnBuildingsToggle"> RCN — budynki</label>
       <label class="map-tools-check"><input type="checkbox" id="rcnUnitsToggle"> RCN — lokale</label>
-      <p class="module-note">Warstwy transakcji widoczne po zbliżeniu do skali ok. 1:5000. Kliknij obiekt na mapie, aby spróbować odczytać jego dane.</p>
+      <p class="module-note">Warstwy transakcji widoczne po zbliżeniu do skali ok. 1:2000. Kliknij obiekt na mapie, aby spróbować odczytać jego dane.</p>
     </div>
 
     <div class="map-tools-title">Przybliżenie mapy</div>
