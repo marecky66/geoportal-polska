@@ -1,4 +1,4 @@
-/* Geoportal DRK — Budownictwo v17 */
+/* Geoportal DRK — Budownictwo v18 */
 #moduleBud .bud-line {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 7px;font-size:12px;color:#183d53}
 #moduleBud .bud-line label {font-weight:700}
 #moduleBud input[type=range] {width:100%;accent-color:#26738c;cursor:pointer}
@@ -19,3 +19,5 @@
 #moduleBud .bud-row small {display:block;color:#71838f;margin-top:2px}
 #moduleBud .bud-clear {margin-top:12px;width:100%}
 #moduleBud .bud-warning {font-size:11px;line-height:1.4;margin-top:8px;color:#9a5916}
+
+#moduleBud .bud-swatch {display:inline-block;width:10px;height:10px;border-radius:2px;flex-shrink:0;margin-top:3px}
