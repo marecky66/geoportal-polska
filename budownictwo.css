@@ -1,23 +1,4 @@
-/* Geoportal DRK — Budownictwo v18 */
-#moduleBud .bud-line {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 7px;font-size:12px;color:#183d53}
-#moduleBud .bud-line label {font-weight:700}
-#moduleBud input[type=range] {width:100%;accent-color:#26738c;cursor:pointer}
-#moduleBud .bud-scale {display:flex;justify-content:space-between;font-size:10px;color:#708694}
-#moduleBud .bud-small {padding:5px 8px;font-size:11px;width:auto}
-#moduleBud .bud-types {border:1px solid #d5e0e5;border-radius:8px;background:#f8fafc;padding:8px;max-height:270px;overflow-y:auto}
-#moduleBud .bud-type {display:flex;align-items:flex-start;gap:7px;padding:5px 0;font-size:12px;line-height:1.35;color:#294659;cursor:pointer}
-#moduleBud .bud-type input {margin:2px 0 0;flex-shrink:0}
-#moduleBud .bud-type small {margin-left:auto;color:#5a7281;font-variant-numeric:tabular-nums}
-#moduleBud .bud-stats {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:13px 0}
-#moduleBud .bud-stat {padding:10px;border:1px solid #cfdce3;border-radius:9px;background:#f7fafc;min-width:0}
-#moduleBud .bud-stat span {display:block;font-size:11px;color:#667e8c}
-#moduleBud .bud-stat strong {display:block;font-size:19px;color:#153e52;margin-top:3px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-#moduleBud .bud-stat-wide {grid-column:span 2}
-#moduleBud .bud-results {border-top:1px solid #d6e0e5;font-size:11px}
-#moduleBud .bud-row {display:grid;grid-template-columns:minmax(0,1fr) 42px 85px;gap:4px;padding:8px 0;border-bottom:1px solid #e3eaee;align-items:start;color:#35546a}
-#moduleBud .bud-row strong {text-align:right;font-size:11px;color:#1c455b}
-#moduleBud .bud-row small {display:block;color:#71838f;margin-top:2px}
-#moduleBud .bud-clear {margin-top:12px;width:100%}
-#moduleBud .bud-warning {font-size:11px;line-height:1.4;margin-top:8px;color:#9a5916}
-
-#moduleBud .bud-swatch {display:inline-block;width:10px;height:10px;border-radius:2px;flex-shrink:0;margin-top:3px}
+/* Geoportal DRK v19 */
+#moduleBud .bud-placeholder { margin: 10px 0; }
+.bdot-base-status { font-size: 11px; line-height: 1.4; margin: 6px 0; color: #35546a; }
+.bdot-base-status[data-error="true"] { color: #a32727; }
