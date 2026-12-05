@@ -41,7 +41,14 @@ const getKind = r => {
 };
 
   // Elementy sa tworzone w JS, nie wymagaja podmiany calego index.html.
-  const heading = document.querySelector('#moduleRcn .risk-heading');
+  const rcnPanel = document.getElementById('drkRcnPanel');
+  const tabAvm = document.getElementById('drkTabAvm');
+  const tabRcn = document.getElementById('drkTabRcn');
+  let submode = 'avm', currentLocation = null;
+  const mainActive = () => document.getElementById('tabRcn')?.getAttribute('aria-selected') === 'true';
+  const rcnActive = () => mainActive() && submode === 'rcn';
+  const avmActive = () => mainActive() && submode === 'avm';
+  const heading = document.querySelector('#drkRcnPanel .risk-heading');
   if(heading)heading.textContent='Rejestr Cen Nieruchomości';
   const control = elt('div','rcn-radius-control');
   const lbl = elt('label','rcn-radius-label','Promień wyszukiwania RCN');
@@ -271,7 +278,7 @@ if (city && street && building) {
   let bufferLayer = null;
   function updateBuffer() {
     if (bufferLayer) { mapInstance.removeLayer(bufferLayer); bufferLayer = null; }
-    const active = document.getElementById('tabRcn')?.getAttribute('aria-selected') === 'true';
+    const active = rcnActive();
     if (!active || !lastLocation || radius <= 0) return;
     bufferLayer = L.circle([lastLocation.lat,lastLocation.lon], {
       pane: bufferPane, radius, color: '#26738c', weight: 2,
@@ -279,8 +286,11 @@ if (city && street && building) {
       interactive: false
     }).addTo(mapInstance);
   }
-  ['tabAdmin','tabEsg','tabDem','tabRcn'].forEach(id => {
-    document.getElementById(id)?.addEventListener('click', () => setTimeout(updateBuffer,0));
+  ['tabAdmin','tabEsg','tabDem','tabRcn','tabBud'].forEach(id => {
+    document.getElementById(id)?.addEventListener('click', () => setTimeout(()=>{
+      updateBuffer(); syncAvmLayers();
+      if(rcnActive()) ensureRcnLocation();
+    },0));
   });
   slider.addEventListener('input',()=>{radius=Number(slider.value);sliderValue.textContent=radius+' m';updateBuffer();});
   slider.addEventListener('change',()=>{if(lastLocation)search(lastLocation.lat,lastLocation.lon);});
@@ -306,7 +316,7 @@ if (city && street && building) {
   avmMessage.setAttribute('role','status');
   const avmOutput = elt('div','drk-avm-output');
   avmSection.append(avmTitle,avmInfo,avmAreaLabel,avmArea,avmBtn,avmMessage,avmOutput);
-  control.before(avmSection);
+  rcnPanel.before(avmSection);
   let avmGeneration = 0, avmLocation = null, avmLayer = null, avmBuffer = null;
   const AVM_RADII = [2, 5, 10, 15, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500, 2500, 5000];
   const AVM_MIN = 30;
@@ -322,13 +332,20 @@ if (city && street && building) {
     mapInstance.createPane(avmPaneName);
     mapInstance.getPane(avmPaneName).style.zIndex='610';
   }
+  function syncAvmLayers(){
+    for(const layer of [avmLayer,avmBuffer]){
+      if(!layer)continue;
+      if(avmActive()&&!mapInstance.hasLayer(layer))layer.addTo(mapInstance);
+      if(!avmActive()&&mapInstance.hasLayer(layer))mapInstance.removeLayer(layer);
+    }
+  }
   function clearAvmLayers(){
     if(avmLayer){mapInstance.removeLayer(avmLayer);avmLayer=null;}
     if(avmBuffer){mapInstance.removeLayer(avmBuffer);avmBuffer=null;}
   }
   function clearAvmOutput(){
     ++avmGeneration;
-    avmOutput.replaceChildren();clearAvmLayers();
+    avmOutput.replaceChildren();clearAvmLayers();avmBtn.disabled=false;
   }
   function avmSetLocation(lat,lon){
     if(!Number.isFinite(lat)||!Number.isFinite(lon))return;
@@ -460,18 +477,22 @@ if (city && street && building) {
     const table=elt('table');
     table.style.cssText='width:100%;font-size:12px;border-collapse:collapse;table-layout:auto;';
     const thead=elt('thead'), tr=elt('tr');
-    ['Lp.','Adres lokalu','Pow.','Cena zł/m²','Pkt','Źródło'].forEach(x=>{const cell=elt('th','',x);cell.style.textAlign='left';cell.style.padding='4px';tr.append(cell);});
+    ['Lp.','Adres lokalu','Data transakcji','Pow. m²','Cena zł/m²','Pkt'].forEach(x=>{const cell=elt('th','',x);cell.style.textAlign='left';cell.style.padding='4px';tr.append(cell);});
     thead.append(tr);table.append(thead);
     const tbody=elt('tbody');
-    rows.forEach((r,i)=>{
+    const displayRows=[...rows].sort((a,b)=>b.weight-a.weight || b.date.localeCompare(a.date) || a.distance-b.distance || String(a.key).localeCompare(String(b.key)));
+    displayRows.forEach((r,i)=>{
       const line=elt('tr');
-      [i+1,findAddress(r.props?.LOK_ADRES,r),fmt(r.area,2)+' m²',fmt(Math.round(r.unit)),r.weight,r.priceBasis==='akt'?'Akt*':'Lokal'].forEach(x=>{
+      [i+1,findAddress(r.props?.LOK_ADRES,r),r.date?r.date.split('-').reverse().join('.'):'—',fmt(r.area,2),fmt(Math.round(r.unit))+(r.priceBasis==='akt'?'*':''),r.weight].forEach(x=>{
         const cell=elt('td','',x);cell.style.padding='5px 4px';cell.style.borderTop='1px solid #ddd';cell.style.overflowWrap='anywhere';line.append(cell);
       });tbody.append(line);
     });
-    table.append(tbody);details.append(table);avmOutput.append(details);
+    table.append(tbody);
+    const tableWrap=elt('div','drk-avm-table-wrap');tableWrap.append(table);details.append(tableWrap);
+    if(conf.fallback)details.append(elt('p','rcn-detail-note','* Cena jednostkowa obliczona z ceny całego aktu, nie z ceny samego lokalu.'));
+    avmOutput.append(details);
     clearAvmLayers();
-    avmLayer=L.layerGroup().addTo(mapInstance);
+    avmLayer=L.layerGroup();
     rows.forEach(r=>{
       const ll=proj4('EPSG:2180','EPSG:4326',[r.point2180.x,r.point2180.y]);
       if(!ll.every(Number.isFinite))return;
@@ -485,7 +506,8 @@ if (city && street && building) {
     });
     if(maxDist>0){avmBuffer=L.circle([avmLocation.lat,avmLocation.lon],{
       radius:maxDist,color:'#087e8b',weight:2,fillOpacity:0.06,interactive:false
-    }).addTo(mapInstance);}
+    });}
+    syncAvmLayers();
   }
   async function runAvm(){
     const subjectArea=numeric(avmArea.value);
@@ -546,19 +568,37 @@ if (city && street && building) {
       if(mine===avmGeneration)avmBtn.disabled=false;
     }
   }
+  function ensureRcnLocation(){
+    if(!currentLocation)return;
+    if(!lastLocation || lastLocation.lat!==currentLocation.lat || lastLocation.lon!==currentLocation.lon)
+      search(currentLocation.lat,currentLocation.lon);
+  }
+  function setSubmode(mode){
+    submode=mode;
+    avmSection.hidden=mode!=='avm';rcnPanel.hidden=mode!=='rcn';
+    for(const [button,active] of [[tabAvm,mode==='avm'],[tabRcn,mode==='rcn']]){
+      button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
+    }
+    updateBuffer();syncAvmLayers();
+    if(rcnActive())ensureRcnLocation();
+  }
+  function selectLocation(lat,lon){
+    if(!Number.isFinite(lat)||!Number.isFinite(lon))return;
+    currentLocation={lat,lon};
+    avmSetLocation(lat,lon);
+    if(rcnActive())search(lat,lon);
+    else {reset();updateBuffer();}
+  }
   avmBtn.addEventListener('click',runAvm);
-  document.addEventListener('drk:location-selected',e=>avmSetLocation(Number(e.detail?.lat),Number(e.detail?.lon)));
-  mapInstance.on('click',e=>{
-    if(document.getElementById('tabRcn')?.getAttribute('aria-selected')==='true')
-      avmSetLocation(e.latlng.lat,e.latlng.lng);
-  });
-  clear.addEventListener('click',()=>{avmLocation=null;clearAvmOutput();avmMessage.textContent='Nie wybrano lokalizacji.';});
+  tabAvm.addEventListener('click',()=>setSubmode('avm'));
+  tabRcn.addEventListener('click',()=>setSubmode('rcn'));
+  setupFilters();
+  clear.addEventListener('click',reset);
   document.getElementById('resetBtn')?.addEventListener('click',()=>{
-    avmLocation=null;clearAvmOutput();avmMessage.textContent='Nie wybrano lokalizacji.';
+    currentLocation=null;avmLocation=null;clearAvmOutput();
+    avmMessage.textContent='Nie wybrano lokalizacji.';reset();
   });
-
-  setupFilters();clear.addEventListener('click',reset);document.getElementById('resetBtn')?.addEventListener('click',reset);
-  document.addEventListener('drk:location-selected',event=>search(Number(event.detail?.lat),Number(event.detail?.lon)));
-  mapInstance.on('click',event=>{if(document.getElementById('tabRcn')?.getAttribute('aria-selected')==='true')search(event.latlng.lat,event.latlng.lng);});
+  document.addEventListener('drk:location-selected',e=>selectLocation(Number(e.detail?.lat),Number(e.detail?.lon??e.detail?.lng)));
+  mapInstance.on('click',e=>{if(mainActive())selectLocation(e.latlng.lat,e.latlng.lng);});
+  setSubmode('avm');
 })();
-
