@@ -11,7 +11,8 @@
 <link rel="stylesheet" href="./rcn-wfs.css?v=1">
 <link rel="stylesheet" href="./rcn-enhancements.css?v=1">
 <link rel="stylesheet" href="./rcn-clarity.css?v=1">
-<link rel="stylesheet" href="./powodzie_historyczne_wfs.css?v=2">  
+<link rel="stylesheet" href="./iceye_2024.css?v=1">
+<link rel="stylesheet" href="./budownictwo.css?v=17">  
 <style>
   .risk-heading {font-size:16px;font-weight:700;color:#15384d;margin:17px 0 11px;line-height:1.3}
   .risk-title {font-weight:700;color:#15384d;font-size:13px;margin:13px 0 6px}
@@ -115,6 +116,7 @@
     <button type="button" id="tabEsg" role="tab" aria-controls="moduleEsg" aria-selected="false">ESG</button>
     <button type="button" id="tabDem" role="tab" aria-controls="moduleDem" aria-selected="false">Demografia</button>
     <button type="button" id="tabRcn" role="tab" aria-controls="moduleRcn" aria-selected="false">Rzeczoznawca</button>
+    <button type="button" id="tabBud" role="tab" aria-controls="moduleBud" aria-selected="false">Budownictwo</button>
   </div>
 
   <div id="moduleAdmin" class="module-section" role="tabpanel" aria-labelledby="tabAdmin">
@@ -181,6 +183,27 @@
   </div>
 
 
+  <div id="moduleBud" class="module-section" role="tabpanel" aria-labelledby="tabBud" hidden>
+    <div class="risk-heading">Budownictwo — GUGiK / BDOT10k INSPIRE</div>
+    <div id="budStatus" class="risk-box" data-level="unknown" role="status">Wyszukaj adres lub działkę albo kliknij mapę w module Budownictwo.</div>
+    <div class="bud-line"><label for="budRadius">Promień analizy</label><strong id="budRadiusValue">500 m</strong></div>
+    <input id="budRadius" type="range" min="0" max="1000" step="25" value="500">
+    <div class="bud-scale"><span>0 m</span><span>500 m</span><span>1000 m</span></div>
+    <div class="bud-line"><strong>Rodzaje budynków</strong><button type="button" id="budAll" class="secondary bud-small">Zaznacz wszystkie</button></div>
+    <div id="budTypes" class="bud-types"></div>
+    <div class="bud-line"><label for="budFactor">Współczynnik powierzchni</label><strong id="budFactorValue">0,75</strong></div>
+    <input id="budFactor" type="range" min="0.5" max="1" step="0.05" value="0.75">
+    <div class="bud-stats">
+      <div class="bud-stat"><span>Budynki</span><strong id="budCount">—</strong></div>
+      <div class="bud-stat"><span>Pow. zabudowy w buforze</span><strong id="budFootprint">—</strong></div>
+      <div class="bud-stat bud-stat-wide"><span>Szac. powierzchnia kondygnacji po korekcie</span><strong id="budFloorArea">—</strong></div>
+    </div>
+    <div class="bud-line"><strong>Podsumowanie kategorii</strong></div>
+    <div id="budResults" class="bud-results">Brak przeprowadzonej analizy.</div>
+    <button id="budClear" type="button" class="secondary bud-clear">Wyczyść analizę budynków</button>
+    <p class="module-note">Źródło: GUGiK, WFS INSPIRE Budynki (na podstawie BDOT10k). Powierzchnia wyliczana z geometrii, kondygnacji nadziemnych i współczynnika. To szacunek, nie urzędowa powierzchnia użytkowa. Brak danych o funkcji lub kondygnacjach oznaczamy oddzielnie.</p>
+  </div>
+
   <div id="moduleRcn" class="module-section" role="tabpanel" aria-labelledby="tabRcn" hidden>
     <div class="risk-heading">Rzeczoznawca — Rejestr Cen Nieruchomości</div>
     <div class="risk-title">Identyfikacja transakcji RCN</div>
@@ -205,6 +228,7 @@
       <option value="osm">OpenStreetMap</option>
       <option value="satelita">Esri — mapa satelitarna</option>
       <option value="gugik">GUGiK — ortofotomapa</option>
+      <option value="bdot10k">GUGiK — BDOT10k (WMS)</option>
     </select>
 
     <div class="map-tools-title">Warstwy tematyczne</div>
@@ -243,6 +267,12 @@
       <label class="map-tools-check"><input type="checkbox" id="windToggle"> Silne wiatry — Klimada 2.0</label>
     </div>
 
+    <div id="rightLayersBud" class="map-tools-layergroup" hidden>
+      <div class="map-tools-group-title">Budownictwo — INSPIRE</div>
+      <label class="map-tools-check"><input type="checkbox" id="budBuildingsToggle" checked> Obrysy budynków WFS</label>
+      <label class="map-tools-check"><input type="checkbox" id="budBufferToggle" checked> Bufor analizy</label>
+      <p class="module-note">Budynki są pobierane dla promienia maksymalnego 1000 m, a suwak filtruje je lokalnie.</p>
+    </div>
     <div id="rightLayersRcn" class="map-tools-layergroup" hidden>
       <div class="map-tools-group-title">Rzeczoznawca — RCN (GUGiK)</div>
       <label class="map-tools-check"><input type="checkbox" id="rcnPlotsToggle"> RCN — działki</label>
@@ -279,6 +309,7 @@
 <script src="rcn_wfs.js?v=16"></script>
 <script src="rcn-map-scale.js?v=1"></script>
 <script src="granice_wms.js?v=1"></script>
-<script src="powodzie_historyczne_wfs.js?v=2"></script> 
+<script src="iceye_2024.js?v=1"></script>
+<script src="budownictwo.js?v=17"></script> 
 </body>
 </html>
