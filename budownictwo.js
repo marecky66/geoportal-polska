@@ -1,5 +1,5 @@
 'use strict';
-/* Geoportal DRK — Budownictwo v17
+/* Geoportal DRK — Budownictwo v18
    WMS: kompozycja BDOT10k GUGiK. WFS: INSPIRE Buildings, bu-core2d:Building.
    Nie zakładamy, że INSPIRE udostępnia pełną krajową klasyfikację BDOT10k.
 */
@@ -45,7 +45,7 @@
     const txt=document.createElement('span');txt.textContent=name;
     const ct=document.createElement('small');ct.dataset.categoryCount=key;ct.textContent='—';
     lab.append(cb,txt,ct);types.append(lab);typeCheckboxes.set(key,cb);
-    cb.addEventListener('change',()=>{if(cb.checked)selected.add(key);else selected.delete(key);render();});
+    cb.addEventListener('change',()=>{if(cb.checked)selected.add(key);else selected.delete(key);$('budAll').textContent=selected.size===categories.length?'Odznacz wszystkie':'Zaznacz wszystkie';render();});
   });
   $('budAll').addEventListener('click',()=>{
     const chooseAll=selected.size!==categories.length;
@@ -57,7 +57,11 @@
   // Map panes: WFS obrysy nad podkładem, bez zasłaniania popupów i innych modułów.
   const pane='drkBuildingsPane';
   if(!m.getPane(pane)){m.createPane(pane);m.getPane(pane).style.zIndex='435';}
-  const featureLayer=L.geoJSON(null,{pane,style:()=>({color:'#19758c',weight:1.2,fillColor:'#37afbf',fillOpacity:0.22})});
+  const palette=['#26834a','#55a868','#1464a0','#7952a0','#70a9d8','#a05a20','#d97706','#c59b20','#a33c36','#74842c','#546e7a','#b04c89','#7868b0','#8c7764','#64748b','#909090'];
+  const colors=Object.fromEntries(categories.map(([key],i)=>[key,palette[i]]));
+  typeCheckboxes.forEach((cb,key)=>{const swatch=document.createElement('span');swatch.className='bud-swatch';swatch.style.backgroundColor=colors[key];swatch.setAttribute('aria-hidden','true');cb.after(swatch);});
+  $('budAll').textContent='Odznacz wszystkie';
+  const featureLayer=L.geoJSON(null,{pane,style:f=>({color:colors[getType(f)],weight:1.4,fillColor:colors[getType(f)],fillOpacity:0.28})});
   const bufferLayer=L.circle([52.2297,21.0122],{radius:rad,color:'#167b93',weight:2,fillColor:'#249bb1',fillOpacity:0.08,interactive:false,pane});
   const showLayers=()=>{
     const visible=active()&&center;
@@ -108,8 +112,8 @@
       if(floors!==null)floor+=area*floors*factor;else unknownFloors++;
       const popup=document.createElement('div');
       popup.textContent=`${labels[typ]} · ${floors===null?'brak liczby kondygnacji':floors+' kond.'} · ${fmt(area)} m² w buforze`;
+      featureLayer.options.onEachFeature=(_feature,layer)=>layer.bindPopup(popup);
       featureLayer.addData(f);
-      const layers=featureLayer.getLayers();layers[layers.length-1]?.bindPopup(popup);
     }
     $('budCount').textContent=loaded?fmt(count):'—';
     $('budFootprint').textContent=loaded?fmt(foot)+' m²':'—';
@@ -139,7 +143,7 @@
     }
   }
   function bbox4258(p){
-    const bounds=L.circle(p,{radius:MAX_RADIUS+50}).getBounds();
+    const bounds=L.latLng(p).toBounds(2*(MAX_RADIUS+50));
     // WFS EPSG:4258 w formacie BBOX w kolejności szerokość,długość.
     return [bounds.getSouth(),bounds.getWest(),bounds.getNorth(),bounds.getEast(),'urn:ogc:def:crs:EPSG::4258'].join(',');
   }
@@ -158,6 +162,7 @@
         if(!f.geometry||!['Polygon','MultiPolygon'].includes(f.geometry.type))continue;
         const id=uniqueId(f);if(seen.has(id))continue;seen.add(id);rows.push(f);
       }
+      if(mine!==seq)throw Error('Anulowano');
       status(`WFS: pobrano ${fmt(rows.length)} budynków…`);
       if(body.features.length && seen.size===before){console.warn('WFS: stronicowanie zwróciło powtarzającą się stronę');return {rows,incomplete:true};}
       if(body.features.length<PAGE_SIZE)return {rows,incomplete:false};
@@ -168,21 +173,24 @@
   async function analyze(lat,lng){
     if(!Number.isFinite(lat)||!Number.isFinite(lng))return;
     const mine=++seq;if(controller)controller.abort();controller=new AbortController();
-    center=L.latLng(lat,lng);all=[];loaded=false;incomplete=false;loading=true;render();
+    center=L.latLng(lat,lng);all=[];loaded=false;incomplete=false;loading=true;
+    try {render();} catch(error){loading=false;status('Błąd przygotowania mapy: '+error.message,'bad');console.error('DRK mapa:',error);return;}
     status('Pobieranie budynków GUGiK WFS INSPIRE w zasięgu 1 km…');
-    try{
-      const result=await fetchAll(center,mine);if(mine!==seq)return;
-      all=result.rows;incomplete=result.incomplete;loaded=true;loading=false;render();
-    }catch(error){
-      if(mine!==seq)return;loading=false;loaded=false;all=[];render();
-      status('Nie udało się pobrać danych WFS ('+error.message+'). Sprawdź CORS, dostępność GUGiK lub konsolę przeglądarki.','bad');
-      console.error('DRK Budownictwo WFS:',error);
+    let result;
+    try { result=await fetchAll(center,mine); }
+    catch(error){
+      if(mine!==seq)return;loading=false;loaded=false;all=[];
+      status('Błąd pobierania lub odczytu WFS: '+error.message+'. Sprawdź kartę Network i konsolę przeglądarki.','bad');
+      console.error('DRK Budownictwo WFS:',error);return;
     }
+    if(mine!==seq)return;
+    all=result.rows;incomplete=result.incomplete;loaded=true;loading=false;
+    try {render();} catch(error){status('Pobrano '+fmt(all.length)+' budynków, ale wystąpił błąd analizy lub wizualizacji: '+error.message,'bad');console.error('DRK analiza:',error);}
   }
   function clear(){++seq;controller?.abort();all=[];center=null;loaded=false;incomplete=false;loading=false;featureLayer.clearLayers();render();status('Wyszukaj adres lub działkę albo kliknij mapę w module Budownictwo.');}
   $('budClear').addEventListener('click',clear);
   $('resetBtn')?.addEventListener('click',clear);
-  document.addEventListener('drk:location-selected',e=>{const lat=Number(e.detail?.lat),lng=Number(e.detail?.lon??e.detail?.lng);if(Number.isFinite(lat)&&Number.isFinite(lng))analyze(lat,lng);});
+  document.addEventListener('drk:location-selected',e=>{const lat=Number(e.detail?.lat??NaN),lng=Number(e.detail?.lon??e.detail?.lng??NaN);if(Number.isFinite(lat)&&Number.isFinite(lng))analyze(lat,lng);});
   m.on('click',e=>{if(active())analyze(e.latlng.lat,e.latlng.lng);});
   // Moduł istniejącej aplikacji ma cztery zakładki — obsługujemy piątą bez zmiany moduly.js.
   const others=['Admin','Esg','Dem','Rcn'];
