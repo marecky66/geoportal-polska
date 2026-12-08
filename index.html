@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="./powodzie_historyczne_wfs.css?v=2">
 <link rel="stylesheet" href="./budownictwo.css?v=19">  
 <link rel="stylesheet" href="./otoczenie.css?v=1">
+<link rel="stylesheet" href="./esg_jrc.css?v=30">
 <style>
   .risk-heading {font-size:16px;font-weight:700;color:#15384d;margin:17px 0 11px;line-height:1.3}
   .risk-title {font-weight:700;color:#15384d;font-size:13px;margin:13px 0 6px}
@@ -140,7 +141,8 @@
 
   <div id="moduleEsg" class="module-section" role="tabpanel" aria-labelledby="tabEsg" hidden>
     <div class="risk-heading">Ocena lokalizacji pod względem ryzyk fizycznych</div>
-    <div class="risk-title">Podtopienia — ocena WMS</div>
+    <div class="jrc-tabs" role="group" aria-label="Podmoduły ESG"><button type="button" data-jrc-tab="pl" class="active">Dane krajowe</button><button type="button" data-jrc-tab="eu">Dane europejskie – JRC</button><button type="button" data-jrc-tab="scenario">Scenariusze klimatyczne</button></div>
+<div id="jrcDomestic"><div class="risk-title">Podtopienia — ocena WMS</div>
     <div id="pigShort" class="risk-box" data-level="unknown">NIE SPRAWDZONO</div>
     <div id="floodingResult" hidden></div>
     <div class="risk-title">Powódź Q10% — 1 raz na 10 lat</div>
@@ -153,8 +155,12 @@
     <div id="q02Short" class="risk-box" data-level="unknown">NIE SPRAWDZONO</div>
     <div id="powodz500Result" hidden></div>
     <div class="risk-title">Silne wiatry — ocena na poziomie powiatu</div>
-    <div id="windResult" class="risk-box" data-level="unknown">NIE SPRAWDZONO</div>
-      </div>
+    <div id="windResult" class="risk-box" data-level="unknown">NIE SPRAWDZONO</div></div>
+<div id="jrcEuropean" hidden></div><div id="jrcScenarios" hidden></div>
+<div id="jrcStatus" class="risk-box" role="status">Wskaż lokalizację, aby wykonać analizę JRC.</div>
+<div class="jrc-actions"><button type="button" id="jrcRun">Ponów analizę JRC</button><button type="button" id="jrcCsv" disabled>CSV JRC</button><button type="button" id="jrcPdf" disabled>Raport ESG PDF</button></div>
+<p class="module-note">JRC Risk Data Hub: wartości źródłowe. NoData nie oznacza braku zagrożenia. Współrzędne są wysyłane do publicznej usługi JRC.</p>
+</div>
   <div id="moduleDem" class="module-section" role="tabpanel" aria-labelledby="tabDem" hidden>
     <div class="risk-heading">Ocena lokalizacji pod względem demograficznym</div>
     <div id="demStatus" class="risk-box" data-level="unknown">Wyszukaj adres lub działkę, aby wyświetlić prognozę dla gminy.</div>
@@ -280,6 +286,7 @@
       <label class="map-tools-check"><input type="checkbox" id="windToggle"> Silne wiatry — Klimada 2.0</label>
     </div>
 
+    <div id="rightJrc" class="map-tools-layergroup" hidden><div class="map-tools-group-title">ESG — JRC Risk Data Hub</div><label class="map-tools-check"><input type="checkbox" id="jrcVisible"> Pokaż warstwę JRC</label><label for="jrcService">Zagrożenie</label><select id="jrcService"></select><label for="jrcLayer">Wariant</label><select id="jrcLayer"></select><label for="jrcOpacity">Przezroczystość (widoczność)</label><input id="jrcOpacity" type="range" min="0" max="100" value="55"><div id="jrcLegend"></div></div>
     <div id="rightLayersRcn" class="map-tools-layergroup" hidden>
       <div class="map-tools-group-title">Rzeczoznawca — RCN (GUGiK)</div>
       <label class="map-tools-check"><input type="checkbox" id="rcnPlotsToggle"> RCN — działki</label>
@@ -328,5 +335,7 @@
 <script src="powodzie_historyczne_wfs.js?v=2"></script>
 <script src="budownictwo.js?v=19"></script> 
 <script src="otoczenie.js?v=26"></script>
+<script src="esg_pdf.js?v=30"></script>
+<script src="esg_jrc.js?v=30"></script>
 </body>
 </html>
