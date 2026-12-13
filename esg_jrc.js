@@ -89,6 +89,10 @@ function polishWorp(){
        .replace(/Poligony bez dat(?:y)?/gi,'Powodzie bez dat')
        .replace(/Poligony łącznie/gi,'Powodzie łącznie')
        .replace(/\bpoligonów\b/gi,'powodzi').replace(/\bpoligony\b/gi,'powodzie').replace(/\bpoligonu\b/gi,'powodzi').replace(/\bpoligon\b/gi,'powódź');
+     // Remove only explanatory/success messages, not numeric results or errors.
+     v=v.replace(/Różne daty powodzi\s+w\s+WORP/gi,'Różne daty powodzi')
+       .replace(/Analiza punktu wskazanego na mapie lub wyszukanego adresu\.\s*Zapytanie przestrzenne wykonują Wody Polskie\.?/gi,'');
+     if(/^\s*(?:Nie znaleziono|Znaleziono)\b/i.test(v))v='';
      if(v!==old)n.nodeValue=v;
    }
  }
