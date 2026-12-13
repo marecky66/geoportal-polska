@@ -12,21 +12,23 @@ const selected=L.geoJSON(null,{style:f=>({color:'#194f70',weight:3,fillColor:col
 // WMS supports CRS:84, not EPSG:3857. Reproject geographic image rows
 // into the Web Mercator tile, preserving the existing Leaflet map CRS.
 const wmsLayers=[...stages].reverse().flatMap(s=>Object.keys(zones).map(z=>`APP.POG.${z}.${s}`)).join(',');
+const ouzLayers=[...stages].reverse().map(s=>`APP.POG.ObszarUzupelnieniaZabudowy.${s}`).join(',');
 const WmsGrid=L.GridLayer.extend({
  createTile(coords,done){
   const tile=document.createElement('canvas'),size=this.getTileSize();tile.width=size.x;tile.height=size.y;
   const nw=m.unproject(L.point(coords.x*size.x,coords.y*size.y),coords.z),se=m.unproject(L.point((coords.x+1)*size.x,(coords.y+1)*size.y),coords.z);
   const img=new Image(),ctx=tile.getContext('2d');
-  const params={SERVICE:'WMS',VERSION:'1.3.0',REQUEST:'GetMap',CRS:'CRS:84',BBOX:[nw.lng,se.lat,se.lng,nw.lat].join(','),WIDTH:size.x,HEIGHT:size.y,LAYERS:wmsLayers,STYLES:'',FORMAT:'image/png',TRANSPARENT:'TRUE'};
+  const params={SERVICE:'WMS',VERSION:'1.3.0',REQUEST:'GetMap',CRS:'CRS:84',BBOX:[nw.lng,se.lat,se.lng,nw.lat].join(','),WIDTH:size.x,HEIGHT:size.y,LAYERS:this.options.layers,STYLES:'',FORMAT:'image/png',TRANSPARENT:'TRUE'};
   img.onload=()=>{try{for(let y=0;y<size.y;y++){const lat=m.unproject(L.point(coords.x*size.x,coords.y*size.y+y+.5),coords.z).lat;const sy=Math.max(0,Math.min(size.y-1,Math.floor((nw.lat-lat)/(nw.lat-se.lat)*size.y)));ctx.drawImage(img,0,sy,size.x,1,0,y,size.x,1);}done(null,tile);}catch(e){done(e,tile);}};
   img.onerror=()=>done(Error('WMS GetMap: nie udało się pobrać obrazu'),tile);img.src=url(WMS,params);return tile;
  }
 });
-const pogWms=new WmsGrid({tileSize:512,minZoom:16,maxZoom:22,opacity:.65,zIndex:250,keepBuffer:1,updateWhenIdle:true,attribution:'Rejestr Urbanistyczny – POG'});
-function wmsNote(error=false){const n=$('planWmsStatus');n.hidden=!active()||mode!=='pog'||!$('planWms').checked;n.textContent=error?'Nie udało się pobrać obrazu WMS.':m.getZoom()<16?'Przybliż mapę do zoomu 16 lub większego.':'';if(!n.textContent)n.hidden=true;}
-pogWms.on('tileerror',()=>wmsNote(true));m.on('zoomend',()=>wmsNote());
-function detach(){for(const layer of [selected,pogWms])if(m.hasLayer(layer))m.removeLayer(layer);}
-function draw(){if(!active()||mode!=='pog'){detach();wmsNote();return;}if($('planWms').checked){if(!m.hasLayer(pogWms))pogWms.addTo(m);}else if(m.hasLayer(pogWms))m.removeLayer(pogWms);selected.clearLayers();if($('planSelected').checked&&selectedData.length){selected.addData(selectedData);if(!m.hasLayer(selected))selected.addTo(m);}else if(m.hasLayer(selected))m.removeLayer(selected);wmsNote();}
+const pogWms=new WmsGrid({layers:wmsLayers,tileSize:512,minZoom:16,maxZoom:22,opacity:.65,zIndex:250,keepBuffer:1,updateWhenIdle:true,attribution:'Rejestr Urbanistyczny – POG'});
+const ouzWms=new WmsGrid({layers:ouzLayers,tileSize:512,minZoom:16,maxZoom:22,opacity:.65,zIndex:260,keepBuffer:1,updateWhenIdle:true,attribution:'Rejestr Urbanistyczny – OUZ'});
+function wmsNote(error=''){const n=$('planWmsStatus');n.hidden=!active()||mode!=='pog'||!($('planWms').checked||$('planOuzWms').checked);n.textContent=error|| (m.getZoom()<16?'Przybliż mapę do zoomu 16 lub większego.':'');if(!n.textContent)n.hidden=true;}
+pogWms.on('tileerror',()=>{if(m.hasLayer(pogWms))wmsNote('Nie udało się pobrać obrazu POG WMS.');});ouzWms.on('tileerror',()=>{if(m.hasLayer(ouzWms))wmsNote('Nie udało się pobrać obrazu OUZ WMS.');});m.on('zoomend',()=>wmsNote());
+function detach(){for(const layer of [selected,pogWms,ouzWms])if(m.hasLayer(layer))m.removeLayer(layer);}
+function draw(){if(!active()||mode!=='pog'){detach();wmsNote();return;}for(const [id,layer] of [['planWms',pogWms],['planOuzWms',ouzWms]]){if($(id).checked){if(!m.hasLayer(layer))layer.addTo(m);}else if(m.hasLayer(layer))m.removeLayer(layer);}selected.clearLayers();if($('planSelected').checked&&selectedData.length){selected.addData(selectedData);if(!m.hasLayer(selected))selected.addTo(m);}else if(m.hasLayer(selected))m.removeLayer(selected);wmsNote();}
 function cancel(){++seq;controller?.abort();controller=null;}
 function setMode(v){mode=v;$('planPog').classList.toggle('active',v==='pog');$('planMpzp').classList.toggle('active',v==='mpzp');$('planPog').setAttribute('aria-pressed',String(v==='pog'));$('planMpzp').setAttribute('aria-pressed',String(v==='mpzp'));$('planPogTools').hidden=v!=='pog';$('planMpzpTools').hidden=v!=='mpzp';draw();run();}
 $('planPog').onclick=()=>setMode('pog');$('planMpzp').onclick=()=>setMode('mpzp');
@@ -35,7 +37,7 @@ $('tabPlan').addEventListener('click',()=>{if(active())return; $('tabAdmin').cli
 for(const k of others)$('tab'+k)?.addEventListener('click',()=>{$('tabPlan').classList.remove('active');$('tabPlan').setAttribute('aria-selected','false');$('modulePlan').hidden=true;$('rightLayersPlan').hidden=true;cancel();detach();});
 function choose(lat,lon){if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return;if(point&&Math.abs(point.lat-lat)<1e-8&&Math.abs(point.lon-lon)<1e-8)return;point={lat,lon};selectedData=[];draw();if(active())run();}
 document.addEventListener('drk:location-selected',e=>{const d=e.detail||{};choose(Number(d.lat),Number(d.lon??d.lng));});m.on('click',e=>choose(e.latlng.lat,e.latlng.lng));$('resetBtn')?.addEventListener('click',()=>{point=null;cancel();selectedData=[];$('planResults').replaceChildren();status('Wyszukaj adres lub kliknij mapę.');draw();});$('planRetry').onclick=run;
-for(const id of ['planSelected','planWms'])$(id).addEventListener('change',draw);
+for(const id of ['planSelected','planWms','planOuzWms'])$(id).addEventListener('change',draw);
 function url(base,params){return base+'?'+new URLSearchParams(params);}
 async function request(base,params,signal){const r=await fetch(url(base,params),{signal});if(!r.ok)throw Error('HTTP '+r.status);return r.text();}
 function infoParams(p,layers,crs='CRS:84',format='application/json'){const d=.001;return {SERVICE:'WMS',VERSION:'1.3.0',REQUEST:'GetFeatureInfo',WIDTH:512,HEIGHT:512,I:256,J:256,FORMAT:'image/png',STYLES:'',FEATURE_COUNT:30,CRS:crs,BBOX:crs==='EPSG:4326'?[p.lat-d,p.lon-d,p.lat+d,p.lon+d].join(','):[p.lon-d,p.lat-d,p.lon+d,p.lat+d].join(','),LAYERS:layers,QUERY_LAYERS:layers,INFO_FORMAT:format};}
