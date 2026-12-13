@@ -109,6 +109,7 @@
 #drkAvmRight .drk-avm-table-wrap {overflow:auto;max-height:340px;}
 @media(max-width:1100px){#drkAvmRight {right:12px;top:auto;bottom:12px;max-height:65vh;width:min(440px,calc(100vw - 24px));}}
 </style>
+<link rel="stylesheet" href="./planistyka.css?v=35">
 </head>
 <body>
 <div id="map" aria-label="Mapa Polski"></div>
@@ -143,6 +144,7 @@
     <button type="button" id="tabRcn" role="tab" aria-controls="moduleRcn" aria-selected="false">Rzeczoznawca</button>
     <button type="button" id="tabBud" role="tab" aria-controls="moduleBud" aria-selected="false">Budownictwo</button>
     <button type="button" id="tabOto" role="tab" aria-controls="moduleOto" aria-selected="false">Otoczenie</button>
+    <button type="button" id="tabPlan" role="tab" aria-controls="modulePlan" aria-selected="false">Planistyka</button>
   </div>
 
   <div id="moduleAdmin" class="module-section" role="tabpanel" aria-labelledby="tabAdmin">
@@ -213,6 +215,14 @@
   </div>
 
 
+  <div id="modulePlan" class="module-section" role="tabpanel" aria-labelledby="tabPlan" hidden>
+    <h3 class="risk-heading">Uwarunkowania planistyczne nieruchomości</h3>
+    <div class="plan-tabs"><button id="planPog" class="active" type="button" aria-pressed="true">Plan ogólny gminy</button><button id="planMpzp" type="button" aria-pressed="false">MPZP</button></div>
+    <div id="planStatus" class="risk-box" role="status">Wyszukaj adres lub kliknij mapę.</div>
+    <div id="planResults"></div>
+    <button id="planRetry" type="button" class="plan-action">Ponów analizę</button>
+    <p class="module-note">Źródło: Rejestr Urbanistyczny oraz GUGiK. Projekt planu nie jest obowiązującym ustaleniem. Brak danych nie oznacza braku planu. Współrzędne są przesyłane do usług publicznych.</p>
+  </div>
   <div id="moduleOto" class="module-section" role="tabpanel" aria-labelledby="tabOto" hidden>
     <div class="risk-heading">Ocena lokalizacji pod względem otoczenia</div>
     <div class="risk-title">Promień analizy otoczenia</div>
@@ -312,6 +322,18 @@
       <p class="module-note">Warstwy transakcji widoczne po zbliżeniu do skali ok. 1:2000. Kliknij obiekt na mapie, aby spróbować odczytać jego dane.</p>
     </div>
 
+    <div id="rightLayersPlan" class="map-tools-layergroup" hidden>
+      <div class="map-tools-group-title">Planistyka</div>
+      <div id="planPogTools">
+        <label class="map-tools-check"><input id="planSelected" type="checkbox" checked> Strefa wskazanego punktu</label>
+        <label for="planStage">Status stref na mapie</label><select id="planStage"><option value="all">Wszystkie statusy</option><option value="legal">Obowiązujące</option><option value="adoption">W trakcie przyjmowania</option><option value="elaboration">W opracowaniu</option></select>
+        <label for="planZone">Rodzaj strefy</label><select id="planZone"><option value="all">Wszystkie strefy</option></select>
+        <button id="planLoad" class="plan-action" type="button">Pobierz strefy widocznego obszaru</button>
+        <button id="planClear" class="plan-action" type="button">Usuń strefy z mapy</button>
+        <div id="planMapStatus" class="module-note">Przybliż mapę do zoomu 16 lub większego.</div>
+      </div>
+      <div id="planMpzpTools" hidden><label class="map-tools-check"><input id="planMpzpMap" type="checkbox"> MPZP – rysunki i strefy</label></div>
+    </div>
     <div id="rightLayersOto" class="map-tools-layergroup" hidden>
       <div class="map-tools-group-title">Otoczenie — infrastruktura (OSM)</div>
       <label class="map-tools-check"><input type="checkbox" id="otoBuffer" checked> Bufor analizy</label>
@@ -354,5 +376,6 @@
 <script src="otoczenie.js?v=26"></script>
 <script src="esg_pdf.js?v=32"></script>
 <script src="esg_jrc.js?v=33"></script>
+<script src="planistyka.js?v=35"></script>
 </body>
 </html>
