@@ -23,8 +23,35 @@ function fillLayers(){const s=config.find(x=>x.service===$('jrcService').value);
 const ExportLayer=L.TileLayer.extend({getTileUrl(coords){const size=256,nw=m.unproject([coords.x*size,coords.y*size],coords.z),se=m.unproject([(coords.x+1)*size,(coords.y+1)*size],coords.z),a=L.CRS.EPSG3857.project(nw),b=L.CRS.EPSG3857.project(se);return this._url+'?'+new URLSearchParams({bbox:[a.x,b.y,b.x,a.y].join(','),bboxSR:'3857',imageSR:'3857',size:'256,256',format:'png32',transparent:'true',layers:'show:'+this.options.layerId,f:'image'});}});
 async function showOverlay(){const mine=++legendSeq;if(overlay){m.removeLayer(overlay);overlay=null;}$('jrcLegend').replaceChildren();if(!active()||!$('jrcVisible').checked)return;const service=$('jrcService').value,id=Number($('jrcLayer').value);overlay=new ExportLayer(base+service+'/MapServer/export',{layerId:id,opacity:Number($('jrcOpacity').value)/100,attribution:'JRC Risk Data Hub',maxZoom:22,noWrap:true});overlay.on('tileerror',()=>{if(mine===legendSeq)$('jrcLegend').setAttribute('title','Niektóre kafle mapy nie zostały pobrane');});overlay.addTo(m);try{const r=await fetch(base+service+'/MapServer/legend?f=json');if(!r.ok)throw Error();const d=await r.json();if(mine!==legendSeq)return;const l=d.layers?.find(x=>x.layerId===id);if(!l)throw Error();for(const item of l.legend){const line=node('div',null,'jrc-legend-row');if(item.imageData){const img=node('img');img.src='data:image/png;base64,'+item.imageData;img.alt='';line.append(img);}line.append(node('span',item.label||'Bez opisu'));$('jrcLegend').append(line);}}catch(e){if(mine===legendSeq)$('jrcLegend').textContent='Legenda niedostępna.';}}
 for(const s of config){const o=node('option',names[s.service]);o.value=s.service;$('jrcService').append(o);}$('jrcService').value='windstorm';fillLayers();$('jrcService').addEventListener('change',()=>{fillLayers();showOverlay();});$('jrcLayer').addEventListener('change',showOverlay);$('jrcVisible').addEventListener('change',showOverlay);$('jrcOpacity').addEventListener('input',()=>overlay?.setOpacity(Number($('jrcOpacity').value)/100));
-function tabs(t){for(const b of document.querySelectorAll('[data-jrc-tab]')){b.classList.toggle('active',b.dataset.jrcTab===t);b.setAttribute('aria-pressed',String(b.dataset.jrcTab===t));}for(const [k,id] of [['pl','jrcDomestic'],['eu','jrcEuropean'],['scenario','jrcScenarios']])$(id).hidden=k!==t;}
+// WORP is inserted by the existing historical-flood script. Keep its DOM and state intact.
+function markWorp(){
+  const match=el=>/powodzie\s+historyczne|\bWORP\b/i.test(el.textContent||'');
+  const root=$('moduleEsg');
+  if(root){
+    const candidates=[...root.querySelectorAll('.risk-title,.risk-heading,h3,h4,label,summary')];
+    for(const el of candidates){
+      if(!match(el)||el.closest('#jrcEuropean,#jrcScenarios'))continue;
+      if(el.matches('summary')){el.parentElement.classList.add('drk-worp-domestic-only');continue;}
+      el.classList.add('drk-worp-domestic-only');
+      if(el.matches('.risk-title,.risk-heading,h3,h4')){
+        let next=el.nextElementSibling;
+        while(next&&!next.matches('.risk-title,.risk-heading,h3,h4,.jrc-tabs,.jrc-actions,.module-note,#jrcDomestic,#jrcEuropean,#jrcScenarios,#jrcStatus')){
+          next.classList.add('drk-worp-domestic-only');next=next.nextElementSibling;
+        }
+      }
+    }
+    for(const el of root.querySelectorAll('[id],[class]')){
+      if(el===root||el.closest('#jrcEuropean,#jrcScenarios'))continue;
+      if(/worp|historical.?flood|powodzie.?historyczne/i.test(el.id+' '+(typeof el.className==='string'?el.className:'')))el.classList.add('drk-worp-domestic-only');
+    }
+  }
+  const right=$('rightLayersEsg');
+  if(right)for(const el of right.querySelectorAll('label'))if(match(el))el.classList.add('drk-worp-domestic-only');
+}
+function tabs(t){$('moduleEsg').dataset.esgSubtab=t;document.body.dataset.esgSubtab=t;markWorp();for(const b of document.querySelectorAll('[data-jrc-tab]')){b.classList.toggle('active',b.dataset.jrcTab===t);b.setAttribute('aria-pressed',String(b.dataset.jrcTab===t));}for(const [k,id] of [['pl','jrcDomestic'],['eu','jrcEuropean'],['scenario','jrcScenarios']])$(id).hidden=k!==t;}
 for(const b of document.querySelectorAll('[data-jrc-tab]'))b.addEventListener('click',()=>tabs(b.dataset.jrcTab));tabs('pl');
+const worpObserver=new MutationObserver(markWorp);
+for(const id of ['moduleEsg','rightLayersEsg'])if($(id))worpObserver.observe($(id),{childList:true,subtree:true,characterData:true});
 document.addEventListener('drk:location-selected',e=>{const d=e.detail||{};choose(Number(d.lat),Number(d.lon??d.lng),d.address||d.label||d.name);});m.on('click',e=>{if(active())choose(e.latlng.lat,e.latlng.lng);});$('resetBtn').addEventListener('click',()=>{invalidate();point=null;syncMarker();state('Wskaż lokalizację.');});
 new MutationObserver(()=>{ $('rightJrc').hidden=!active();syncMarker();showOverlay();if(active()&&point&&!completed&&!rows.length)run();}).observe($('moduleEsg'),{attributes:true,attributeFilter:['hidden']});
 $('jrcRun').addEventListener('click',run);$('jrcCsv').addEventListener('click',()=>{if(!completed)return;const cell=x=>'"'+String(x??'').replace(/^[=+@-](?!\d)/,"'$&").replace(/"/g,'""')+'"';const data=[['Data UTC','Lat','Lon','Zagrożenie','Wariant','Wartość źródłowa','Klasa','Opis','Przedział','Status'],...completed.rows.map(r=>[completed.date,fmt(completed.point.lat),fmt(completed.point.lon),r.hazard,r.variant,fmt(r.value),r.cls,r.text,r.range,r.status])];const url=URL.createObjectURL(new Blob(['\uFEFF'+data.map(a=>a.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=node('a');a.href=url;a.download='DRK_ESG_JRC.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);});
