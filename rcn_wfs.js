@@ -306,7 +306,7 @@ if (city && street && building) {
   avmSection.style.cssText = 'margin:14px 0;padding:14px;border:1px solid #b8cbd5;border-radius:10px;background:#fff;';
   const avmTitle = elt('h3', '', 'Automatyczne oszacowanie lokalu (AVM)');
   avmTitle.style.margin = '0 0 8px';
-  const avmInfo = elt('p', 'rcn-detail-note', 'Wybierz adres albo kliknij mapę w module Rzeczoznawca. Podaj powierzchnię i uruchom analizę. Dane: ostatnie 24 miesiące, minimum 30 i maksymalnie 100 najbliższych transakcji po odrzuceniu skrajnie odstających cen.');
+  const avmInfo = elt('p', 'rcn-detail-note', 'Wybierz adres albo kliknij mapę w module Rzeczoznawca. Podaj powierzchnię i uruchom analizę. Dane: ostatnie 24 miesiące, minimum 5 i maksymalnie 100 najbliższych transakcji po odrzuceniu skrajnie odstających cen.');
   const avmAreaLabel = elt('label','','Powierzchnia użytkowa wycenianego lokalu [m²]');
   avmAreaLabel.htmlFor = 'drkAvmArea';
   const avmArea = elt('input');
@@ -323,7 +323,7 @@ if (city && street && building) {
   rcnPanel.before(avmSection);
   let avmGeneration = 0, avmLocation = null, avmLayer = null, avmBuffer = null;
   const AVM_RADII = [2, 5, 10, 15, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500, 2500, 5000];
-  const AVM_MIN = 30;
+  const AVM_MIN = 5;
   const AVM_MAX = 100;
   // Kontrola jakości danych wejściowych, niezależna od wag podobieństwa.
   const AVM_OUTLIER_MIN_RATIO = 0.25; // < 25% mediany wymaga odrzucenia
@@ -450,7 +450,7 @@ if (city && street && building) {
     for(const [label,value] of [
       ['Cena za 1 m²',fmt(Math.round(price))+' zł/m²'],
       ['Wartość całkowita',fmt(Math.round(estimated))+' zł'],
-      ['Liczba porównań',String(rows.length)+' (minimum 30, maksimum 100)'],
+      ['Liczba porównań',String(rows.length)+' (minimum 5, maksimum 100)'],
       ['Odrzucone odstające ceny RCN',String(quality.rejected.length)],
       ['Transakcje z punktacją ≥ 90',String(conf.similar90)],
       ['Transakcje z punktacją ≥ 70',String(conf.similar70)],
@@ -460,6 +460,7 @@ if (city && street && building) {
       ['Okres według daty dokumentu',windowDates.start+' – '+windowDates.end]
     ])addPair(avmOutput,label,value);
     avmOutput.append(elt('p','rcn-detail-note','Wagi: maks. 70 pkt odległość + 30 pkt powierzchnia. Data jest tylko filtrem 24 miesięcy. Ceny nie są aktualizowane do dnia wyceny.'));
+    if(rows.length<30)avmOutput.append(elt('p','rcn-detail-note','Mała próba (poniżej 30 transakcji) — wynik wymaga szczególnej ostrożności.'));
     if(quality.median!==null){
       avmOutput.append(elt('p','rcn-detail-note',`Kontrola cen: mediana lokalnej próby ${fmt(Math.round(quality.median))} zł/m²; zaakceptowany zakres ${fmt(Math.round(quality.low))}–${fmt(Math.round(quality.high))} zł/m². Ceny spoza zakresu wykluczono przed naliczeniem wag.`));
     }
@@ -544,7 +545,7 @@ if (city && street && building) {
           rows=await fetchCompleteAvmRadius(lat,lon,r);
         } catch(error) {
           // Nie wykorzystujemy uciętej próby WFS. W mniejszym, kompletnym
-          // promieniu możemy jednak mieć już wystarczające >= 30 porównań.
+          // promieniu możemy jednak mieć już wystarczające >= 5 porównań.
           if(String(error.message).includes('osiągnął limit')) {
             limitRadius=r;
             if(chosen.length>=AVM_MIN) break;
@@ -564,8 +565,8 @@ if (city && street && building) {
         // Filtrujemy ceny PRZED wyborem 100 najbliższych, aby błędna
         // transakcja nie zajmowała miejsca poprawnej transakcji.
         quality=avmFilterOutliers(eligible);
-        chosen=quality.accepted.slice(0,AVM_MAX);
-        // Minimum 30 dotyczy rekordów PO kontroli jakości.
+        chosen=quality.accepted.filter(row=>avmSimilarity(row.distance,row.area,subjectArea).weight>0).slice(0,AVM_MAX);
+        // Minimum 5 dotyczy rekordów PO kontroli jakości.
         // Jeżeli ich brakuje, próbujemy kolejnego kompletnego promienia.
         if(chosen.length>=AVM_MIN)break;
       }
