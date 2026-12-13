@@ -319,7 +319,26 @@ if (city && street && building) {
   const avmMessage = elt('p','rcn-detail-note','Nie wybrano lokalizacji.');
   avmMessage.setAttribute('role','status');
   const avmOutput = elt('div','drk-avm-output');
-  avmSection.append(avmTitle,avmInfo,avmAreaLabel,avmArea,avmBtn,avmMessage,avmOutput);
+  avmSection.append(avmTitle,avmInfo,avmAreaLabel,avmArea,avmBtn,avmMessage);
+  const avmRight = elt('aside','drk-avm-right');
+  avmRight.id='drkAvmRight'; avmRight.hidden=true;
+  avmRight.setAttribute('aria-label','Wynik orientacyjny AVM');
+  avmRight.append(avmOutput); document.body.append(avmRight);
+  if(window.L?.DomEvent){L.DomEvent.disableClickPropagation(avmRight);L.DomEvent.disableScrollPropagation(avmRight);}
+  function syncAvmRight(){
+    avmRight.hidden=!(avmActive() && avmOutput.childElementCount>0);
+    if(!avmRight.hidden) positionAvmRight();
+  }
+  function positionAvmRight(){
+    const tools=document.getElementById('mapTools');
+    const rect=tools?.getBoundingClientRect();
+    const offset=rect && rect.width>0 ? Math.max(12,window.innerWidth-rect.left+10):12;
+    avmRight.style.setProperty('--drk-avm-right-offset',offset+'px');
+  }
+  window.addEventListener('resize',positionAvmRight);
+  if(window.ResizeObserver && document.getElementById('mapTools')) new ResizeObserver(positionAvmRight).observe(document.getElementById('mapTools'));
+  new MutationObserver(syncAvmRight).observe(avmOutput,{childList:true});
+  new MutationObserver(syncAvmRight).observe(document.getElementById('tabRcn'),{attributes:true,attributeFilter:['aria-selected']});
   rcnPanel.before(avmSection);
   let avmGeneration = 0, avmLocation = null, avmLayer = null, avmBuffer = null;
   const AVM_RADII = [2, 5, 10, 15, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500, 2500, 5000];
@@ -337,6 +356,7 @@ if (city && street && building) {
     mapInstance.getPane(avmPaneName).style.zIndex='610';
   }
   function syncAvmLayers(){
+    syncAvmRight();
     for(const layer of [avmLayer,avmBuffer]){
       if(!layer)continue;
       if(avmActive()&&!mapInstance.hasLayer(layer))layer.addTo(mapInstance);
@@ -349,7 +369,7 @@ if (city && street && building) {
   }
   function clearAvmOutput(){
     ++avmGeneration;
-    avmOutput.replaceChildren();clearAvmLayers();avmBtn.disabled=false;
+    avmOutput.replaceChildren();syncAvmRight();clearAvmLayers();avmBtn.disabled=false;
   }
   function avmSetLocation(lat,lon,label=""){
     if(!Number.isFinite(lat)||!Number.isFinite(lon))return;
@@ -459,10 +479,12 @@ if (city && street && building) {
       ['Rozproszenie cen (ważony CV)',fmt(conf.cv*100,1)+'%'],
       ['Okres według daty dokumentu',windowDates.start+' – '+windowDates.end]
     ])addPair(avmOutput,label,value);
-    avmOutput.append(elt('p','rcn-detail-note','Wagi: maks. 70 pkt odległość + 30 pkt powierzchnia. Data jest tylko filtrem 24 miesięcy. Ceny nie są aktualizowane do dnia wyceny.'));
-    if(rows.length<30)avmOutput.append(elt('p','rcn-detail-note','Mała próba (poniżej 30 transakcji) — wynik wymaga szczególnej ostrożności.'));
+    const assumptions=elt('details','drk-avm-assumptions');
+    assumptions.append(elt('summary','','Założenia i ograniczenia oszacowania'));
+    assumptions.append(elt('p','rcn-detail-note','Wagi: maks. 70 pkt odległość + 30 pkt powierzchnia. Data jest tylko filtrem 24 miesięcy. Ceny nie są aktualizowane do dnia wyceny.'));
+    if(rows.length<30)assumptions.append(elt('p','rcn-detail-note','Mała próba (poniżej 30 transakcji) — wynik wymaga szczególnej ostrożności.'));
     if(quality.median!==null){
-      avmOutput.append(elt('p','rcn-detail-note',`Kontrola cen: mediana lokalnej próby ${fmt(Math.round(quality.median))} zł/m²; zaakceptowany zakres ${fmt(Math.round(quality.low))}–${fmt(Math.round(quality.high))} zł/m². Ceny spoza zakresu wykluczono przed naliczeniem wag.`));
+      assumptions.append(elt('p','rcn-detail-note',`Kontrola cen: mediana lokalnej próby ${fmt(Math.round(quality.median))} zł/m²; zaakceptowany zakres ${fmt(Math.round(quality.low))}–${fmt(Math.round(quality.high))} zł/m². Ceny spoza zakresu wykluczono przed naliczeniem wag.`));
     }
     if(quality.rejected.length){
       const rejectedDetails=elt('details');
@@ -472,11 +494,12 @@ if (city && street && building) {
         list.append(elt('div','',`${r.date||'Brak daty'} · ${Number.isFinite(r.unit)?fmt(Math.round(r.unit))+' zł/m²':'cena niepoprawna'} · ${r.qualityReason}`));
       });
       if(quality.rejected.length>30)list.append(elt('div','',`…oraz ${quality.rejected.length-30} kolejnych`));
-      rejectedDetails.append(list);avmOutput.append(rejectedDetails);
+      rejectedDetails.append(list);assumptions.append(rejectedDetails);
     }
 
-    if(conf.fallback)avmOutput.append(elt('p','rcn-detail-note','Uwaga: cena całego aktu może zawierać miejsca postojowe, komórki lub inne składniki, co zawyża cenę jednostkową lokalu.'));
-    if(incomplete)avmOutput.append(elt('p','rcn-detail-note',`Użyto ${rows.length} transakcji; mniej niż docelowe 100. Wynik wymaga ostrożniejszej interpretacji.`));
+    if(conf.fallback)assumptions.append(elt('p','rcn-detail-note','Uwaga: cena całego aktu może zawierać miejsca postojowe, komórki lub inne składniki, co zawyża cenę jednostkową lokalu.'));
+    if(incomplete)assumptions.append(elt('p','rcn-detail-note',`Użyto ${rows.length} transakcji; mniej niż docelowe 100. Wynik wymaga ostrożniejszej interpretacji.`));
+    avmOutput.append(assumptions);
     const details=elt('details','');
     details.append(elt('summary','','Transakcje przyjęte do oszacowania ('+rows.length+')'));
     const table=elt('table');
@@ -530,7 +553,7 @@ if (city && street && building) {
     if(!avmLocation){avmMessage.textContent='Wybierz najpierw lokalizację na mapie lub wyszukaj adres.';return;}
     if(subjectArea===null){avmMessage.textContent='Podaj prawidłową powierzchnię lokalu.';return;}
     const mine=++avmGeneration;
-    avmBtn.disabled=true;clearAvmLayers();avmOutput.replaceChildren();
+    avmBtn.disabled=true;clearAvmLayers();avmOutput.replaceChildren();syncAvmRight();
     const {lat,lon}=avmLocation;
     try{
       const [cx,cy]=avmLocationPoints(lat,lon);
