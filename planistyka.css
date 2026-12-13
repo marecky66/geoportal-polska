@@ -1,0 +1,6 @@
+#tabPlan{grid-column:1/-1}
+.plan-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0}
+.plan-tabs button,.plan-action{padding:9px 6px;border:1px solid #c6d6df;background:#eef3f6;color:#15384d;border-radius:7px;cursor:pointer;font-weight:600;font-size:12px;width:100%;margin:4px 0}
+.plan-tabs button.active{background:#26738c;color:white;border-color:#26738c}
+.plan-card{border:1px solid #d3dee5;border-radius:8px;padding:10px;margin:8px 0;font-size:12px;line-height:1.45;overflow-wrap:anywhere;background:#fff;color:#15384d}
+.plan-card h4{margin:0 0 7px;font-size:15px}.plan-card p{margin:5px 0}.plan-row{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #e3ebef;padding:6px 0}.plan-row strong{text-align:right}.plan-stage{font-weight:bold;color:#925117}.plan-stage.legal{color:#28613c}.plan-card details{margin:8px 0}.plan-card summary{cursor:pointer;font-weight:700}.plan-card a{color:#216078}.plan-action:disabled{opacity:.5;cursor:default}
