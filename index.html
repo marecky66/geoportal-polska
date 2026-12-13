@@ -26,6 +26,11 @@
   .risk-box[data-level="bad"] {border-color:#de9a92;background:#fff1ef;color:#a32727}
   .module-tabs {display:flex;gap:5px;margin:14px 0 10px}
   .module-tabs button {flex:1;min-width:0;padding:9px 6px;border-radius:8px;border:1px solid #c6d6df;background:#eef3f6;color:#1a3e55;font-weight:700;font-size:13px;cursor:pointer}
+  .module-tabs {border-bottom:1px solid #b6c8d2;padding-bottom:12px;}
+  #moduleEsg[data-esg-subtab="eu"] .drk-worp-domestic-only,
+  #moduleEsg[data-esg-subtab="scenario"] .drk-worp-domestic-only,
+  body[data-esg-subtab="eu"] #rightLayersEsg .drk-worp-domestic-only,
+  body[data-esg-subtab="scenario"] #rightLayersEsg .drk-worp-domestic-only {display:none!important;}
   .module-tabs button.active {background:#26738c;color:white;border-color:#26738c}
   .module-section[hidden], [hidden] {display:none!important}
   .module-note {font-size:11px;line-height:1.4;color:#667d8d;margin:8px 0 10px}
@@ -328,14 +333,14 @@
 <script src="panel-map.js?v=3"></script>
 <script src="rcn_wms.js?v=4"></script>
 <script src="https://cdn.jsdelivr.net/npm/proj4@2.12.1/dist/proj4.js"></script>
-<script src="avm_pdf.js?v=1"></script>
-<script src="rcn_wfs.js?v=21"></script>
+<script src="avm_pdf.js?v=2"></script>
+<script src="rcn_wfs.js?v=22"></script>
 <script src="rcn-map-scale.js?v=1"></script>
 <script src="granice_wms.js?v=1"></script>
 <script src="powodzie_historyczne_wfs.js?v=2"></script>
 <script src="budownictwo.js?v=19"></script> 
 <script src="otoczenie.js?v=26"></script>
 <script src="esg_pdf.js?v=30"></script>
-<script src="esg_jrc.js?v=30"></script>
+<script src="esg_jrc.js?v=31"></script>
 </body>
 </html>
