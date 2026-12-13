@@ -325,14 +325,11 @@
     <div id="rightLayersPlan" class="map-tools-layergroup" hidden>
       <div class="map-tools-group-title">Planistyka</div>
       <div id="planPogTools">
-        <label class="map-tools-check"><input id="planSelected" type="checkbox" checked> Strefa wskazanego punktu</label>
-        <label for="planStage">Status stref na mapie</label><select id="planStage"><option value="all">Wszystkie statusy</option><option value="legal">Obowiązujące</option><option value="adoption">W trakcie przyjmowania</option><option value="elaboration">W opracowaniu</option></select>
-        <label for="planZone">Rodzaj strefy</label><select id="planZone"><option value="all">Wszystkie strefy</option></select>
-        <button id="planLoad" class="plan-action" type="button">Pobierz strefy widocznego obszaru</button>
-        <button id="planClear" class="plan-action" type="button">Usuń strefy z mapy</button>
-        <div id="planMapStatus" class="module-note">Przybliż mapę do zoomu 16 lub większego.</div>
+        <label class="map-tools-check"><input id="planSelected" type="checkbox" checked> Strefa wskazanego punktu/działki</label>
+        <label class="map-tools-check"><input id="planWms" type="checkbox"> Plan ogólny gminy – WMS</label>
+        <div id="planWmsStatus" class="module-note" hidden></div>
       </div>
-      <div id="planMpzpTools" hidden><label class="map-tools-check"><input id="planMpzpMap" type="checkbox"> MPZP – rysunki i strefy</label></div>
+      <div id="planMpzpTools" hidden></div>
     </div>
     <div id="rightLayersOto" class="map-tools-layergroup" hidden>
       <div class="map-tools-group-title">Otoczenie — infrastruktura (OSM)</div>
@@ -376,6 +373,6 @@
 <script src="otoczenie.js?v=26"></script>
 <script src="esg_pdf.js?v=32"></script>
 <script src="esg_jrc.js?v=33"></script>
-<script src="planistyka.js?v=35"></script>
+<script src="planistyka.js?v=36"></script>
 </body>
 </html>
